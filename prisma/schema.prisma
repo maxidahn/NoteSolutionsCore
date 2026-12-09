@@ -1,0 +1,347 @@
+// HQ: fuente de verdad de clientes, suscripciones, vencimientos, cobros, soporte, aprobaciones y bitácora.
+// Los productos (AlDía, Payroll) obedecen lo que HQ les manda por su API de plataforma.
+
+generator client {
+  provider   = "prisma-client-js"
+  engineType = "client"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Country {
+  AR
+  MX
+}
+
+enum Currency {
+  ARS
+  MXN
+  USD
+}
+
+enum ProductCode {
+  ALDIA
+  PAYROLL
+}
+
+/// SHARED: una instalación para todos los clientes (AlDía). PER_CUSTOMER: una por cliente (Payroll).
+enum ProductMode {
+  SHARED
+  PER_CUSTOMER
+}
+
+enum BillingCycle {
+  MENSUAL
+  ANUAL
+}
+
+/// Mismos valores que el estado de suscripción de los productos.
+enum SubscriptionStatus {
+  PRUEBA
+  ACTIVA
+  GRACIA
+  SUSPENDIDA
+  BLOQUEADA
+  CANCELADA
+}
+
+/// Qué pasa al terminar la prueba sin pago.
+enum TrialEndBehavior {
+  GRACIA
+  SUSPENDIDA
+}
+
+enum InvoiceStatus {
+  PENDIENTE
+  PAGADA
+  VENCIDA
+  ANULADA
+}
+
+enum TicketChannel {
+  CHAT
+  MAIL
+  WHATSAPP
+  TELEFONO
+  PORTAL
+}
+
+enum TicketStatus {
+  ABIERTO
+  EN_CURSO
+  ESPERANDO_CLIENTE
+  RESUELTO
+  CERRADO
+}
+
+enum TicketPriority {
+  BAJA
+  NORMAL
+  ALTA
+  URGENTE
+}
+
+enum MessageAuthor {
+  CLIENTE
+  AGENTE
+  DUENO
+}
+
+enum ApprovalStatus {
+  PENDIENTE
+  APROBADA
+  RECHAZADA
+  VENCIDA
+  EJECUTADA
+}
+
+enum ActorType {
+  DUENO
+  AGENTE
+  SISTEMA
+}
+
+enum AgentRole {
+  GERENTE
+  CONTACT_CENTER
+  PAGOS
+}
+
+model Customer {
+  id           String   @id @default(cuid())
+  name         String // nombre comercial
+  country      Country
+  currency     Currency
+  contactName  String?
+  contactEmail String?
+  contactPhone String?
+  legalName    String? // razón social
+  taxId        String? // CUIT / RFC
+  taxRegime    String? // condición frente al IVA / régimen fiscal
+  address      String?
+  notes        String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  subscriptions Subscription[]
+  invoices      Invoice[]
+  payments      Payment[]
+  tickets       Ticket[]
+  approvals     Approval[]
+  auditLogs     AuditLog[]
+
+  @@index([country])
+}
+
+model Product {
+  id        String      @id @default(cuid())
+  code      ProductCode @unique
+  name      String
+  mode      ProductMode
+  /// URL de la API de plataforma (instalación compartida). Si es null se usa la variable <CODE>_API_URL.
+  baseUrl   String?
+  /// NOMBRE de la variable de entorno con el secreto de plataforma. El secreto nunca se guarda en la base.
+  secretEnv String?
+  active    Boolean     @default(true)
+  createdAt DateTime    @default(now())
+
+  subscriptions Subscription[]
+}
+
+model Subscription {
+  id               String             @id @default(cuid())
+  customerId       String
+  customer         Customer           @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  productId        String
+  product          Product            @relation(fields: [productId], references: [id], onDelete: Restrict)
+  plan             String
+  price            Decimal            @db.Decimal(12, 2)
+  currency         Currency
+  cycle            BillingCycle       @default(MENSUAL)
+  status           SubscriptionStatus @default(PRUEBA)
+  trialEndBehavior TrialEndBehavior   @default(GRACIA)
+  trialEndsAt      DateTime?          @db.Date
+  /// Pagado hasta (fin del último período pagado).
+  currentPeriodEnd DateTime?          @db.Date
+  graceDays        Int                @default(7)
+  /// Extensión de gracia aprobada por el dueño: hasta esta fecha no pasa de GRACIA.
+  graceExtendedUntil DateTime?        @db.Date
+  statusChangedAt  DateTime           @default(now())
+  /// Alta en el producto
+  adminEmail       String
+  adminName        String?
+  remoteOrgId      String? // id de la inmobiliaria / instalación en el producto
+  remoteUrl        String? // instalación propia (PER_CUSTOMER)
+  maxProperties    Int?
+  limits           Json?
+  /// Sincronización con el producto
+  lastSyncAt       DateTime?
+  lastSyncedStatus SubscriptionStatus?
+  lastSyncError    String?
+  cancelledAt      DateTime?
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+
+  invoices  Invoice[]
+  tickets   Ticket[]
+  approvals Approval[]
+
+  @@index([customerId])
+  @@index([status])
+}
+
+model Invoice {
+  id             String        @id @default(cuid())
+  customerId     String
+  customer       Customer      @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  subscriptionId String
+  subscription   Subscription  @relation(fields: [subscriptionId], references: [id], onDelete: Restrict)
+  period         String // "2026-12" (mensual) o "2026" (anual)
+  periodStart    DateTime      @db.Date
+  periodEnd      DateTime      @db.Date
+  amount         Decimal       @db.Decimal(12, 2)
+  currency       Currency
+  dueDate        DateTime      @db.Date
+  status         InvoiceStatus @default(PENDIENTE)
+  issuedAt       DateTime      @default(now())
+  paidAt         DateTime?
+  /// Factura fiscal (ARCA con CAE en Argentina, CFDI en México): opcional hasta integrar el emisor
+  fiscalNumber   String?
+  fiscalId       String? // CAE / UUID del CFDI
+  fiscalUrl      String?
+  notes          String?
+  lastReminderAt DateTime?
+
+  payments Payment[]
+
+  @@unique([subscriptionId, period])
+  @@index([status, dueDate])
+  @@index([customerId])
+}
+
+model Payment {
+  id          String   @id @default(cuid())
+  customerId  String
+  customer    Customer @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  invoiceId   String?
+  invoice     Invoice? @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+  amount      Decimal  @db.Decimal(12, 2)
+  currency    Currency
+  method      String // "transferencia", "mercado_pago", "stripe", "efectivo"...
+  providerRef String? // id de la operación en el proveedor
+  paidAt      DateTime
+  recordedBy  String
+  createdAt   DateTime @default(now())
+
+  @@index([customerId])
+}
+
+model Ticket {
+  id             String         @id @default(cuid())
+  customerId     String?
+  customer       Customer?      @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  subscriptionId String?
+  subscription   Subscription?  @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
+  channel        TicketChannel
+  subject        String
+  status         TicketStatus   @default(ABIERTO)
+  priority       TicketPriority @default(NORMAL)
+  createdByType  ActorType
+  createdBy      String
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  messages TicketMessage[]
+
+  @@index([status])
+  @@index([customerId])
+}
+
+model TicketMessage {
+  id         String        @id @default(cuid())
+  ticketId   String
+  ticket     Ticket        @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  authorType MessageAuthor
+  authorName String
+  body       String
+  internal   Boolean       @default(false) // nota interna, no se le muestra al cliente
+  createdAt  DateTime      @default(now())
+
+  @@index([ticketId, createdAt])
+}
+
+model Approval {
+  id              String         @id @default(cuid())
+  action          String // ver ACTIONS en src/lib/approvals.ts
+  payload         Json
+  reason          String
+  status          ApprovalStatus @default(PENDIENTE)
+  requestedByType ActorType
+  requestedBy     String
+  customerId      String?
+  customer        Customer?      @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  subscriptionId  String?
+  subscription    Subscription?  @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
+  /// Evita pedir dos veces lo mismo mientras está pendiente.
+  dedupeKey       String?        @unique
+  decidedBy       String?
+  decidedAt       DateTime?
+  decisionNote    String?
+  expiresAt       DateTime?
+  executedAt      DateTime?
+  executionResult Json?
+  createdAt       DateTime       @default(now())
+
+  @@index([status, createdAt])
+}
+
+model AuditLog {
+  id         String    @id @default(cuid())
+  actorType  ActorType
+  actor      String
+  action     String
+  entity     String
+  entityId   String?
+  customerId String?
+  customer   Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  meta       Json?
+  createdAt  DateTime  @default(now())
+
+  @@index([createdAt])
+  @@index([customerId, createdAt])
+}
+
+model AgentToken {
+  id          String    @id @default(cuid())
+  name        String // "Contact Center", "Pagos", "Gerente General"
+  role        AgentRole
+  tokenHash   String    @unique
+  active      Boolean   @default(true)
+  /// Permisos extra o recortados; si está vacío valen los del rol (src/lib/agents/permissions.ts).
+  permissions String[]  @default([])
+  lastUsedAt  DateTime?
+  createdAt   DateTime  @default(now())
+}
+
+/// Ingreso del dueño por link mágico (solo mails listados en OWNER_EMAILS).
+model MagicToken {
+  id        String    @id @default(cuid())
+  email     String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([email, createdAt])
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  email     String
+  tokenHash String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+}
