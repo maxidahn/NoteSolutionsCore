@@ -113,18 +113,18 @@ export default async function ClientePage({
                       </span>
                     </div>
                     {(i.status === "PENDIENTE" || i.status === "VENCIDA") && (
-                      <form action={recordPaymentAction} className="mt-2 flex flex-wrap items-end gap-2">
+                      <form action={recordPaymentAction} className="mt-2 grid grid-cols-2 gap-2 sm:grid-cols-[8rem_10rem_1fr_auto]">
                         <input type="hidden" name="invoiceId" value={i.id} />
-                        <input name="amount" defaultValue={i.amount.toString()} inputMode="decimal" className={input + " w-32"} aria-label="Importe" />
-                        <select name="method" className={input + " w-auto"} aria-label="Medio" defaultValue={c.country === "AR" ? "mercado_pago" : "transferencia"}>
+                        <input name="amount" defaultValue={i.amount.toString()} inputMode="decimal" className={input} aria-label="Importe" />
+                        <select name="method" className={input} aria-label="Medio" defaultValue={c.country === "AR" ? "mercado_pago" : "transferencia"}>
                           <option value="transferencia">Transferencia</option>
                           <option value="mercado_pago">Mercado Pago</option>
                           <option value="stripe">Stripe</option>
                           <option value="efectivo">Efectivo</option>
                           <option value="otro">Otro</option>
                         </select>
-                        <input name="providerRef" placeholder="Referencia (opcional)" className={input + " w-44"} />
-                        <button className={btn.primary} type="submit">Registrar pago</button>
+                        <input name="providerRef" placeholder="Referencia (opcional)" className={input + " col-span-2 sm:col-span-1"} />
+                        <button className={btn.primary + " col-span-2 sm:col-span-1"} type="submit">Registrar pago</button>
                       </form>
                     )}
                   </li>

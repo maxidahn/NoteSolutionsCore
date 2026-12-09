@@ -4,7 +4,7 @@ import { requireOwner } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { addDays, formatDay, monthPeriod, todayFor } from "@/lib/dates";
 import { formatMoney } from "@/lib/format";
-import { ALL_SUB_STATUSES } from "@/lib/labels";
+import { ACTION_LABEL, ALL_SUB_STATUSES } from "@/lib/labels";
 import { Badge, Card, Empty, INV_LABEL, PageHeader, Stat, StatusBadge, SUB_LABEL, TICKET_LABEL } from "@/components/ui";
 
 export const metadata = { title: "Inicio" };
@@ -122,7 +122,7 @@ export default async function InicioPage() {
             <ul className="divide-y divide-line text-sm">
               {approvals.map((a) => (
                 <li key={a.id} className="py-2">
-                  <p className="font-medium">{a.action}{a.customer ? ` · ${a.customer.name}` : ""}</p>
+                  <p className="font-medium">{ACTION_LABEL[a.action] ?? a.action}{a.customer ? ` · ${a.customer.name}` : ""}</p>
                   <p className="text-muted">{a.reason}</p>
                 </li>
               ))}

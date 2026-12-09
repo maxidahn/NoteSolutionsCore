@@ -1,0 +1,36 @@
+<!-- BEGIN:nextjs-agent-rules -->
+
+## This is NOT the Next.js you know
+
+This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+
+This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+
+<!-- END:nextjs-agent-rules -->
+
+# Reglas de HQ
+
+HQ maneja plata y acceso de clientes. Estas reglas valen para cualquier persona o agente que toque el código.
+
+## Reglas de negocio
+
+1. **El ciclo de vida se decide en un solo lugar:** `src/lib/lifecycle.ts` (`nextStatus`). Ninguna pantalla, ruta ni tarea calcula estados por su cuenta. Si cambia una regla, se cambia ahí y en `src/lib/lifecycle.test.ts`.
+2. **La baja nunca es automática.** La tarea diaria solo la propone. La decide el dueño en Aprobaciones.
+3. **El estado se cambia en HQ y después se sincroniza** con `sync()` de `src/lib/subscriptions.ts`. Los productos no deciden su propia suscripción.
+4. **Las fechas usan la zona horaria del cliente** (`todayFor(country)` de `src/lib/dates.ts`), nunca la del servidor.
+
+## Seguridad
+
+1. **Toda página y toda acción del panel empieza con `requireOwner()`.** El `proxy.ts` solo mira si existe la cookie: no alcanza.
+2. **El ingreso es solo para los mails de `OWNER_EMAILS`.** Nunca se escribe un mail en el código.
+3. **Las acciones sensibles pasan por aprobaciones.** Se registran en `ACTIONS` de `src/lib/approvals.ts` y se ejecutan solo con `executeApproval()`, que llama a `exigirAprobacion()`. No hay otro camino para dar de baja, extender una gracia, anular una factura o cambiar datos de un cliente a pedido de un agente.
+4. **No se guardan secretos en la base.** `Product.secretEnv` guarda el *nombre* de la variable de entorno, no su valor. Los tokens de agentes y los links de ingreso se guardan solo como hash SHA-256.
+5. **Los agentes nunca reciben secretos** ni datos que su rol no necesita. Los permisos están en `src/lib/agents/permissions.ts`. Un token puede tener menos permisos que su rol, nunca más.
+6. **Las llamadas a productos van firmadas** con `PlatformClient` (HMAC-SHA256 sobre `timestamp\nMÉTODO\nruta\nsha256(cuerpo)`) y con `Idempotency-Key` en POST y PATCH.
+7. **Todo cambio deja rastro** en la bitácora con `audit()`, diciendo quién lo hizo: dueño, agente o sistema.
+
+## Código y textos
+
+- Los textos de la interfaz, los mails, los mensajes de error para el dueño y los commits van en **español**.
+- Antes de subir cambios: `npm run typecheck`, `npm run lint` y `npm test` limpios.
+- Los cambios de base se hacen con migraciones de Prisma (`prisma/migrations`), nunca a mano.
