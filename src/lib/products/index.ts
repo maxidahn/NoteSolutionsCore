@@ -1,0 +1,116 @@
+// Adaptadores de productos: misma interfaz para todos. HQ nunca toca la base de un producto; le habla por su API.
+import type { Customer, Product, Subscription, SubscriptionStatus } from "@prisma/client";
+import { readEnv } from "../env";
+import { idempotencyKey, PlatformCallError, PlatformClient } from "../platform-client";
+import { isoDay } from "../dates";
+
+export type SubWithRelations = Subscription & { product: Product; customer: Customer };
+
+export type PushState = {
+  status: SubscriptionStatus;
+  note: string | null;
+  paidUntil: Date | null;
+  plan: string;
+  maxProperties: number | null;
+};
+
+export type SyncOutcome = { synced: boolean; manual?: boolean; replay?: boolean; detail?: string };
+
+export interface ProductAdapter {
+  /** "api": sincroniza solo. "manual": HQ registra el cambio y alguien lo aplica a mano en el producto. */
+  kind: "api" | "manual";
+  health(product: Product): Promise<{ ok: boolean; detail: string }>;
+  createInstance(sub: SubWithRelations, opts: { sendInvite: boolean }): Promise<{ remoteOrgId: string | null; manual?: boolean }>;
+  pushState(sub: SubWithRelations, state: PushState, day: Date): Promise<SyncOutcome>;
+  usage(sub: SubWithRelations): Promise<Record<string, unknown> | null>;
+}
+
+function clientFor(product: Product): PlatformClient {
+  const baseUrl = product.baseUrl || readEnv(`${product.code}_API_URL`);
+  const secret = readEnv(product.secretEnv) || readEnv(`${product.code}_PLATFORM_SECRET`);
+  if (!baseUrl || !secret)
+    throw new PlatformCallError(0, "not_configured", `Falta la URL o el secreto de plataforma de ${product.name}`);
+  return new PlatformClient(baseUrl, secret);
+}
+
+const aldia: ProductAdapter = {
+  kind: "api",
+  async health(product) {
+    try {
+      const r = await clientFor(product).call<{ ok: boolean; version: string; organizations: number }>("GET", "/api/platform/health");
+      return { ok: r.data.ok, detail: `versión ${r.data.version} · ${r.data.organizations} inmobiliarias` };
+    } catch (e) {
+      return { ok: false, detail: e instanceof Error ? e.message : String(e) };
+    }
+  },
+  async createInstance(sub, { sendInvite }) {
+    const body = {
+      hqRef: sub.id,
+      name: sub.customer.name,
+      admin: { email: sub.adminEmail, name: sub.adminName || sub.customer.contactName || "Administración" },
+      status: sub.status,
+      plan: sub.plan,
+      trialEndsAt: sub.trialEndsAt ? `${isoDay(sub.trialEndsAt)}T23:59:59-03:00` : undefined,
+      maxProperties: sub.maxProperties,
+      sendInvite,
+    };
+    const r = await clientFor(sub.product).call<{ organization: { id: string } }>(
+      "POST",
+      "/api/platform/organizations",
+      body,
+      idempotencyKey(["create", sub.id], body),
+    );
+    return { remoteOrgId: r.data.organization.id };
+  },
+  async pushState(sub, state, day) {
+    if (!sub.remoteOrgId) return { synced: false, detail: "Sin instancia creada en el producto" };
+    const body = {
+      status: state.status,
+      note: state.note,
+      paidUntil: state.paidUntil ? `${isoDay(state.paidUntil)}T23:59:59-03:00` : null,
+      plan: state.plan,
+      maxProperties: state.maxProperties,
+    };
+    const r = await clientFor(sub.product).call(
+      "PATCH",
+      `/api/platform/organizations/${encodeURIComponent(sub.remoteOrgId)}`,
+      body,
+      idempotencyKey(["state", sub.id, state.status, isoDay(day)], body),
+    );
+    return { synced: true, replay: r.replay };
+  },
+  async usage(sub) {
+    if (!sub.remoteOrgId) return null;
+    const r = await clientFor(sub.product).call(
+      "GET",
+      `/api/platform/organizations/${encodeURIComponent(sub.remoteOrgId)}/usage`,
+    );
+    return r.data;
+  },
+};
+
+/** Payroll todavía no tiene API de plataforma: HQ registra y el cambio se aplica a mano. */
+const payroll: ProductAdapter = {
+  kind: "manual",
+  async health() {
+    return { ok: true, detail: "Sin API de plataforma: se gestiona a mano" };
+  },
+  async createInstance() {
+    return { remoteOrgId: null, manual: true };
+  },
+  async pushState() {
+    return { synced: false, manual: true, detail: "Aplicar a mano en la instalación del cliente" };
+  },
+  async usage() {
+    return null;
+  },
+};
+
+export function adapterFor(product: Product): ProductAdapter {
+  return product.code === "ALDIA" ? aldia : payroll;
+}
+
+export const PRODUCT_DEFAULTS = [
+  { code: "ALDIA" as const, name: "AlDía", mode: "SHARED" as const, secretEnv: "ALDIA_PLATFORM_SECRET" },
+  { code: "PAYROLL" as const, name: "Payroll", mode: "PER_CUSTOMER" as const, secretEnv: "PAYROLL_PLATFORM_SECRET" },
+];
