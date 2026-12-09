@@ -5,7 +5,7 @@ import { db } from "@/lib/db";
 import { formatDateTime, formatDay } from "@/lib/dates";
 import { formatMoney } from "@/lib/format";
 import { Badge, btn, Card, Empty, Field, Flash, flashFrom, input, INV_LABEL, PageHeader, StatusBadge, SUB_LABEL, TICKET_LABEL } from "@/components/ui";
-import { createSubscriptionAction, createTicketAction, recordPaymentAction, requestCancelAction, syncSubscriptionAction } from "../../actions";
+import { createSubscriptionAction, createTicketAction, recordPaymentAction, requestCancelAction, requestDataDeletionAction, syncSubscriptionAction } from "../../actions";
 
 export const metadata = { title: "Cliente" };
 
@@ -67,7 +67,13 @@ export default async function ClientePage({
                       <div>
                         <dt>En el producto</dt>
                         <dd className="text-ink">
-                          {s.product.mode === "PER_CUSTOMER" && !s.remoteOrgId ? "Alta manual" : s.remoteOrgId ? `id ${s.remoteOrgId.slice(0, 10)}…` : "Sin alta"}
+                          {s.dataDeletedAt
+                            ? `Datos borrados el ${formatDay(s.dataDeletedAt)}`
+                            : s.product.mode === "PER_CUSTOMER" && !s.remoteOrgId
+                              ? "Alta manual"
+                              : s.remoteOrgId
+                                ? `id ${s.remoteOrgId.slice(0, 10)}…`
+                                : "Sin alta"}
                         </dd>
                       </div>
                       <div className="col-span-2 sm:col-span-4">
@@ -79,14 +85,27 @@ export default async function ClientePage({
                       </div>
                     </dl>
                     <div className="mt-3 flex flex-wrap gap-2">
-                      <form action={syncSubscriptionAction}>
-                        <input type="hidden" name="subscriptionId" value={s.id} />
-                        <button className={btn.secondary} type="submit">Sincronizar</button>
-                      </form>
+                      {!s.dataDeletedAt && (
+                        <form action={syncSubscriptionAction}>
+                          <input type="hidden" name="subscriptionId" value={s.id} />
+                          <button className={btn.secondary} type="submit">Sincronizar</button>
+                        </form>
+                      )}
+                      {s.remoteOrgId && !s.dataDeletedAt && s.product.code === "ALDIA" && (
+                        <a className={btn.secondary} href={`/clientes/${c.id}/exportar?sub=${s.id}`} download>
+                          Exportar datos
+                        </a>
+                      )}
                       {s.status !== "CANCELADA" && (
                         <form action={requestCancelAction}>
                           <input type="hidden" name="subscriptionId" value={s.id} />
                           <button className={btn.danger} type="submit">Pedir baja</button>
+                        </form>
+                      )}
+                      {s.status === "CANCELADA" && s.remoteOrgId && !s.dataDeletedAt && (
+                        <form action={requestDataDeletionAction}>
+                          <input type="hidden" name="subscriptionId" value={s.id} />
+                          <button className={btn.danger} type="submit">Pedir borrado de datos</button>
                         </form>
                       )}
                     </div>

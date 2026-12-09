@@ -1,7 +1,7 @@
 // Cliente de la API de plataforma de los productos. Firma exactamente como la verifican:
 //   X-Platform-Timestamp: segundos Unix
 //   X-Platform-Signature: hex(HMAC-SHA256(secret, `${ts}\n${METHOD}\n${pathname}\n${sha256hex(body)}`))
-//   Idempotency-Key: obligatoria en POST y PATCH
+//   Idempotency-Key: obligatoria en POST, PATCH y DELETE
 import { createHash, createHmac, randomUUID } from "node:crypto";
 
 export function sha256Hex(data: string): string {
@@ -34,7 +34,7 @@ export class PlatformClient {
   ) {}
 
   async call<T = Record<string, unknown>>(
-    method: "GET" | "POST" | "PATCH",
+    method: "GET" | "POST" | "PATCH" | "DELETE",
     pathname: string,
     body?: unknown,
     idempotencyKey?: string,

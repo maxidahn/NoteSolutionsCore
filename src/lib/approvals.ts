@@ -45,6 +45,10 @@ export const ACTIONS = {
         .refine((c) => Object.keys(c).length > 0, "Sin cambios"),
     }),
   },
+  borrar_datos: {
+    label: "Borrar los datos del cliente en el producto",
+    schema: z.object({ subscriptionId: z.string().min(1) }),
+  },
 } as const;
 
 export type ActionName = keyof typeof ACTIONS;
@@ -132,7 +136,19 @@ export async function executeApproval(approvalId: string, actor: Actor): Promise
   });
   if (claimed.count !== 1) throw new SinAprobacion("La aprobación ya se usó");
 
-  const result = await runAction(action, payload as never, actor);
+  let result: Record<string, unknown>;
+  try {
+    result = await runAction(action, payload as never, actor);
+  } catch (e) {
+    // Falló antes de completar: se libera para poder reintentarla (las llamadas a productos son idempotentes).
+    const error = e instanceof Error ? e.message : String(e);
+    await db.approval.update({
+      where: { id: approvalId },
+      data: { executedAt: null, executionResult: { error: error.slice(0, 300) } },
+    });
+    await audit(actor, `action.${action}.error`, "Approval", approvalId, { customerId: pending.customerId, meta: { error: error.slice(0, 300) } });
+    throw e;
+  }
   await db.approval.update({
     where: { id: approvalId },
     data: { status: "EJECUTADA", executionResult: result as Prisma.InputJsonValue },
@@ -172,6 +188,22 @@ async function runAction(action: ActionName, payload: Record<string, unknown>, a
         data: payload.changes as Prisma.CustomerUpdateInput,
       });
       return { customerId: c.id, updated: Object.keys(payload.changes as object) };
+    }
+    case "borrar_datos": {
+      const { adapterFor } = await import("./products");
+      const sub = await db.subscription.findUniqueOrThrow({
+        where: { id: String(payload.subscriptionId) },
+        include: { product: true, customer: true },
+      });
+      if (sub.status !== "CANCELADA") throw new Error("Solo se borran los datos de una suscripción dada de baja");
+      if (sub.dataDeletedAt) throw new Error("Los datos ya se borraron");
+      const r = await adapterFor(sub.product).deleteInstance(sub);
+      if (r.manual) return { manual: true, detail: "Borrar a mano en la instalación del cliente" };
+      await db.subscription.update({
+        where: { id: sub.id },
+        data: { dataDeletedAt: new Date(), remoteOrgId: null, lastSyncError: null },
+      });
+      return { deleted: true, remoteOrgId: sub.remoteOrgId, ...(r.detail ?? {}) };
     }
   }
 }

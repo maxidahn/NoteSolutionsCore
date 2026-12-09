@@ -23,6 +23,10 @@ export interface ProductAdapter {
   createInstance(sub: SubWithRelations, opts: { sendInvite: boolean }): Promise<{ remoteOrgId: string | null; manual?: boolean }>;
   pushState(sub: SubWithRelations, state: PushState, day: Date): Promise<SyncOutcome>;
   usage(sub: SubWithRelations): Promise<Record<string, unknown> | null>;
+  /** Copia completa de los datos del cliente en el producto. null si el producto no lo permite. */
+  exportData(sub: SubWithRelations): Promise<Record<string, unknown> | null>;
+  /** Borra definitivamente los datos del cliente. El producto exige que esté CANCELADA. */
+  deleteInstance(sub: SubWithRelations): Promise<{ deleted: boolean; manual?: boolean; detail?: Record<string, unknown> }>;
 }
 
 function clientFor(product: Product): PlatformClient {
@@ -87,6 +91,26 @@ const aldia: ProductAdapter = {
     );
     return r.data;
   },
+  async exportData(sub) {
+    if (!sub.remoteOrgId) return null;
+    const r = await clientFor(sub.product).call(
+      "GET",
+      `/api/platform/organizations/${encodeURIComponent(sub.remoteOrgId)}/export`,
+    );
+    return r.data;
+  },
+  async deleteInstance(sub) {
+    if (!sub.remoteOrgId) throw new PlatformCallError(0, "no_instance", "Sin instancia creada en el producto");
+    // AlDía compara confirmHqRef con el hqRef guardado al crearla: un id equivocado no borra a otro cliente.
+    const body = { confirmHqRef: sub.id };
+    const r = await clientFor(sub.product).call<Record<string, unknown>>(
+      "DELETE",
+      `/api/platform/organizations/${encodeURIComponent(sub.remoteOrgId)}`,
+      body,
+      idempotencyKey(["delete", sub.id], body),
+    );
+    return { deleted: true, detail: r.data };
+  },
 };
 
 /** Payroll todavía no tiene API de plataforma: HQ registra y el cambio se aplica a mano. */
@@ -103,6 +127,12 @@ const payroll: ProductAdapter = {
   },
   async usage() {
     return null;
+  },
+  async exportData() {
+    return null;
+  },
+  async deleteInstance() {
+    return { deleted: false, manual: true };
   },
 };
 

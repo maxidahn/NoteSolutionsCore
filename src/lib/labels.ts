@@ -7,4 +7,5 @@ export const ACTION_LABEL: Record<string, string> = {
   "grace.extend": "Extender gracia",
   "invoice.void": "Anular factura",
   "customer.update": "Cambiar datos del cliente",
+  borrar_datos: "Borrar datos del cliente",
 };

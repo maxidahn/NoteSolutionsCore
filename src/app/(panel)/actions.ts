@@ -187,6 +187,30 @@ export async function requestCancelAction(fd: FormData): Promise<void> {
   back(`/clientes/${sub.customerId}`, created ? { msg: "Baja pedida: confirmala en Aprobaciones." } : { error: "Ya hay una baja pendiente de aprobación." });
 }
 
+export async function requestDataDeletionAction(fd: FormData): Promise<void> {
+  const owner = await requireOwner();
+  const id = z.string().min(1).parse(fd.get("subscriptionId"));
+  const sub = await db.subscription.findUnique({
+    where: { id },
+    select: { customerId: true, status: true, dataDeletedAt: true, product: { select: { name: true } } },
+  });
+  if (!sub) back("/clientes", { error: "No existe esa suscripción" });
+  if (sub.status !== "CANCELADA") back(`/clientes/${sub.customerId}`, { error: "Primero hay que dar de baja la suscripción." });
+  if (sub.dataDeletedAt) back(`/clientes/${sub.customerId}`, { error: "Los datos ya se borraron." });
+  const created = await proposeApproval(owner.actor, {
+    action: "borrar_datos",
+    payload: { subscriptionId: id },
+    reason: `Borrado definitivo de los datos en ${sub.product.name}, pedido por el dueño`,
+    customerId: sub.customerId,
+    subscriptionId: id,
+    dedupeKey: `borrar:${id}`,
+  });
+  back(
+    `/clientes/${sub.customerId}`,
+    created ? { msg: "Borrado pedido: confirmalo en Aprobaciones. Descargá antes la exportación." } : { error: "Ya hay un borrado pendiente de aprobación." },
+  );
+}
+
 const ticketSchema = z.object({
   customerId: z.string().min(1),
   subject: z.string().trim().min(3, "Poné un asunto").max(200),

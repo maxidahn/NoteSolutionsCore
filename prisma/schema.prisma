@@ -152,38 +152,39 @@ model Product {
 }
 
 model Subscription {
-  id               String             @id @default(cuid())
-  customerId       String
-  customer         Customer           @relation(fields: [customerId], references: [id], onDelete: Restrict)
-  productId        String
-  product          Product            @relation(fields: [productId], references: [id], onDelete: Restrict)
-  plan             String
-  price            Decimal            @db.Decimal(12, 2)
-  currency         Currency
-  cycle            BillingCycle       @default(MENSUAL)
-  status           SubscriptionStatus @default(PRUEBA)
-  trialEndBehavior TrialEndBehavior   @default(GRACIA)
-  trialEndsAt      DateTime?          @db.Date
+  id                 String              @id @default(cuid())
+  customerId         String
+  customer           Customer            @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  productId          String
+  product            Product             @relation(fields: [productId], references: [id], onDelete: Restrict)
+  plan               String
+  price              Decimal             @db.Decimal(12, 2)
+  currency           Currency
+  cycle              BillingCycle        @default(MENSUAL)
+  status             SubscriptionStatus  @default(PRUEBA)
+  trialEndBehavior   TrialEndBehavior    @default(GRACIA)
+  trialEndsAt        DateTime?           @db.Date
   /// Pagado hasta (fin del último período pagado).
-  currentPeriodEnd DateTime?          @db.Date
-  graceDays        Int                @default(7)
+  currentPeriodEnd   DateTime?           @db.Date
+  graceDays          Int                 @default(7)
   /// Extensión de gracia aprobada por el dueño: hasta esta fecha no pasa de GRACIA.
-  graceExtendedUntil DateTime?        @db.Date
-  statusChangedAt  DateTime           @default(now())
+  graceExtendedUntil DateTime?           @db.Date
+  statusChangedAt    DateTime            @default(now())
   /// Alta en el producto
-  adminEmail       String
-  adminName        String?
-  remoteOrgId      String? // id de la inmobiliaria / instalación en el producto
-  remoteUrl        String? // instalación propia (PER_CUSTOMER)
-  maxProperties    Int?
-  limits           Json?
+  adminEmail         String
+  adminName          String?
+  remoteOrgId        String? // id de la inmobiliaria / instalación en el producto
+  remoteUrl          String? // instalación propia (PER_CUSTOMER)
+  maxProperties      Int?
+  limits             Json?
   /// Sincronización con el producto
-  lastSyncAt       DateTime?
-  lastSyncedStatus SubscriptionStatus?
-  lastSyncError    String?
-  cancelledAt      DateTime?
-  createdAt        DateTime           @default(now())
-  updatedAt        DateTime           @updatedAt
+  lastSyncAt         DateTime?
+  lastSyncedStatus   SubscriptionStatus?
+  lastSyncError      String?
+  cancelledAt        DateTime?
+  dataDeletedAt      DateTime?
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
 
   invoices  Invoice[]
   tickets   Ticket[]

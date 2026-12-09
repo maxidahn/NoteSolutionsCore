@@ -23,10 +23,10 @@ HQ maneja plata y acceso de clientes. Estas reglas valen para cualquier persona 
 
 1. **Toda página y toda acción del panel empieza con `requireOwner()`.** El `proxy.ts` solo mira si existe la cookie: no alcanza.
 2. **El ingreso es solo para los mails de `OWNER_EMAILS`.** Nunca se escribe un mail en el código.
-3. **Las acciones sensibles pasan por aprobaciones.** Se registran en `ACTIONS` de `src/lib/approvals.ts` y se ejecutan solo con `executeApproval()`, que llama a `exigirAprobacion()`. No hay otro camino para dar de baja, extender una gracia, anular una factura o cambiar datos de un cliente a pedido de un agente.
+3. **Las acciones sensibles pasan por aprobaciones.** Se registran en `ACTIONS` de `src/lib/approvals.ts` y se ejecutan solo con `executeApproval()`, que llama a `exigirAprobacion()`. No hay otro camino para dar de baja, extender una gracia, anular una factura, cambiar datos de un cliente o **borrar los datos de un cliente en el producto** (`borrar_datos`: solo con la suscripción CANCELADA, y AlDía exige además que se repita su `hqRef`).
 4. **No se guardan secretos en la base.** `Product.secretEnv` guarda el *nombre* de la variable de entorno, no su valor. Los tokens de agentes y los links de ingreso se guardan solo como hash SHA-256.
 5. **Los agentes nunca reciben secretos** ni datos que su rol no necesita. Los permisos están en `src/lib/agents/permissions.ts`. Un token puede tener menos permisos que su rol, nunca más.
-6. **Las llamadas a productos van firmadas** con `PlatformClient` (HMAC-SHA256 sobre `timestamp\nMÉTODO\nruta\nsha256(cuerpo)`) y con `Idempotency-Key` en POST y PATCH.
+6. **Las llamadas a productos van firmadas** con `PlatformClient` (HMAC-SHA256 sobre `timestamp\nMÉTODO\nruta\nsha256(cuerpo)`) y con `Idempotency-Key` en POST, PATCH y DELETE.
 7. **Todo cambio deja rastro** en la bitácora con `audit()`, diciendo quién lo hizo: dueño, agente o sistema.
 
 ## Código y textos

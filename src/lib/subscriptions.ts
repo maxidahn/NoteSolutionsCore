@@ -83,6 +83,8 @@ export async function sync(
   actor: Actor,
   ctx: { today: Date; daysOverdue: number; dueDate: Date | null },
 ): Promise<{ ok: boolean; error?: string }> {
+  // Datos ya borrados en el producto: no queda nada que sincronizar.
+  if (sub.dataDeletedAt) return { ok: true };
   const adapter = adapterFor(sub.product);
   try {
     const out = await adapter.pushState(

@@ -14,7 +14,7 @@ Agentes ──(token + permiso por rol)──▶ HQ ──(firma HMAC + idempote
 
 - **Inicio**: cobrado contra facturado del mes, clientes por estado, vencimientos de los próximos 7 días, facturas vencidas, aprobaciones pendientes, tickets abiertos y errores de sincronización.
 - **Clientes**: lista con filtros (texto, país, estado) y alta.
-- **Ficha del cliente**: productos con su estado, alta en el producto, botón *Sincronizar*, *Pedir baja*, facturas con *Registrar pago*, pagos, tickets y bitácora del cliente.
+- **Ficha del cliente**: productos con su estado, alta en el producto, botón *Sincronizar*, *Exportar datos* (descarga el JSON completo del cliente en AlDía), *Pedir baja*, *Pedir borrado de datos* (solo con la baja hecha), facturas con *Registrar pago*, pagos, tickets y bitácora del cliente.
 - **Aprobaciones**: aprobar (y ejecutar en el momento) o rechazar lo que piden los agentes o la tarea diaria.
 - **Bitácora**: todo lo que hizo cada persona, agente y tarea automática.
 - **Agentes**: tokens por agente (se muestran una sola vez y se guardan solo como hash).
@@ -32,6 +32,9 @@ La regla está en un solo lugar, `src/lib/lifecycle.ts`, y tiene pruebas (`npm t
 | Vencido 31 a 90 días | BLOQUEADA | Sin acceso |
 | Vencido 91 días o más | BLOQUEADA + **se propone la baja** | La baja exige aprobación del dueño: nunca es automática |
 | Pago que cubre la deuda | ACTIVA | Se reactiva solo |
+| Baja aprobada y después **borrado aprobado** | CANCELADA + datos borrados | AlDía borra la inmobiliaria. Solo acepta si está CANCELADA y si HQ repite su referencia |
+
+Antes de pedir el borrado, conviene descargar *Exportar datos* para entregárselos al cliente.
 
 ## Variables de entorno
 
@@ -97,4 +100,4 @@ Todas las rutas piden `Authorization: Bearer <token del agente>`.
 | `GET/POST /api/agents/approvals` | approvals:* | pedir según rol |
 | `POST /api/agents/approvals/:id/execute` | approvals:create | solo si ya está APROBADA |
 
-Acciones que se piden y decide el dueño: `subscription.cancel`, `grace.extend`, `invoice.void`, `customer.update`.
+Acciones que se piden y decide el dueño: `subscription.cancel`, `grace.extend`, `invoice.void`, `customer.update`. El borrado de datos (`borrar_datos`) solo lo pide el dueño desde la ficha: ningún rol de agente puede pedirlo.
