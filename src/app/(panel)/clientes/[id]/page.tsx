@@ -1,0 +1,250 @@
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { requireOwner } from "@/lib/auth";
+import { db } from "@/lib/db";
+import { formatDateTime, formatDay } from "@/lib/dates";
+import { formatMoney } from "@/lib/format";
+import { Badge, btn, Card, Empty, Field, Flash, flashFrom, input, INV_LABEL, PageHeader, StatusBadge, SUB_LABEL, TICKET_LABEL } from "@/components/ui";
+import { createSubscriptionAction, createTicketAction, recordPaymentAction, requestCancelAction, syncSubscriptionAction } from "../../actions";
+
+export const metadata = { title: "Cliente" };
+
+export default async function ClientePage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  await requireOwner();
+  const { id } = await params;
+  const flash = await flashFrom(searchParams);
+  const c = await db.customer.findUnique({
+    where: { id },
+    include: {
+      subscriptions: { include: { product: true }, orderBy: { createdAt: "asc" } },
+      invoices: { include: { subscription: { include: { product: { select: { name: true } } } }, payments: true }, orderBy: { dueDate: "desc" }, take: 24 },
+      payments: { orderBy: { paidAt: "desc" }, take: 12 },
+      tickets: { orderBy: { updatedAt: "desc" }, take: 10, include: { messages: { orderBy: { createdAt: "desc" }, take: 1 } } },
+      auditLogs: { orderBy: { createdAt: "desc" }, take: 25 },
+    },
+  });
+  if (!c) notFound();
+
+  return (
+    <>
+      <div className="mb-2 text-sm">
+        <Link href="/clientes" className="text-muted hover:underline">← Clientes</Link>
+      </div>
+      <PageHeader
+        title={c.name}
+        subtitle={[c.country === "AR" ? "Argentina" : "México", c.legalName, c.taxId, c.contactEmail].filter(Boolean).join(" · ")}
+      />
+      <Flash {...flash} />
+
+      <div className="grid gap-4 lg:grid-cols-3">
+        <div className="flex flex-col gap-4 lg:col-span-2">
+          <Card title="Productos">
+            {c.subscriptions.length === 0 ? (
+              <Empty>Todavía no tiene productos asignados.</Empty>
+            ) : (
+              <ul className="flex flex-col gap-3">
+                {c.subscriptions.map((s) => (
+                  <li key={s.id} className="rounded-xl border border-line p-3" data-testid={`sub-${s.product.code}`}>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="font-semibold">
+                        {s.product.name} · plan {s.plan}{" "}
+                        <span className="text-sm font-normal text-muted">
+                          {formatMoney(s.price, s.currency)} / {s.cycle === "MENSUAL" ? "mes" : "año"}
+                        </span>
+                      </p>
+                      <StatusBadge map={SUB_LABEL} value={s.status} />
+                    </div>
+                    <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-xs text-muted sm:grid-cols-4">
+                      <div><dt>Prueba hasta</dt><dd className="text-ink">{formatDay(s.trialEndsAt)}</dd></div>
+                      <div><dt>Pagado hasta</dt><dd className="text-ink">{formatDay(s.currentPeriodEnd)}</dd></div>
+                      <div><dt>Gracia</dt><dd className="text-ink">{s.graceDays} días{s.graceExtendedUntil ? ` · extendida al ${formatDay(s.graceExtendedUntil)}` : ""}</dd></div>
+                      <div>
+                        <dt>En el producto</dt>
+                        <dd className="text-ink">
+                          {s.product.mode === "PER_CUSTOMER" && !s.remoteOrgId ? "Alta manual" : s.remoteOrgId ? `id ${s.remoteOrgId.slice(0, 10)}…` : "Sin alta"}
+                        </dd>
+                      </div>
+                      <div className="col-span-2 sm:col-span-4">
+                        <dt className="inline">Última sincronización: </dt>
+                        <dd className="inline text-ink">
+                          {s.lastSyncAt ? `${formatDateTime(s.lastSyncAt)} (${s.lastSyncedStatus ? SUB_LABEL[s.lastSyncedStatus][0] : "—"})` : "nunca"}
+                        </dd>
+                        {s.lastSyncError && <p className="mt-1 text-bad">Error: {s.lastSyncError}</p>}
+                      </div>
+                    </dl>
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      <form action={syncSubscriptionAction}>
+                        <input type="hidden" name="subscriptionId" value={s.id} />
+                        <button className={btn.secondary} type="submit">Sincronizar</button>
+                      </form>
+                      {s.status !== "CANCELADA" && (
+                        <form action={requestCancelAction}>
+                          <input type="hidden" name="subscriptionId" value={s.id} />
+                          <button className={btn.danger} type="submit">Pedir baja</button>
+                        </form>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+
+          <Card title="Facturas">
+            {c.invoices.length === 0 ? (
+              <Empty>Sin facturas todavía. Se generan solas al empezar cada período (después de la prueba).</Empty>
+            ) : (
+              <ul className="divide-y divide-line">
+                {c.invoices.map((i) => (
+                  <li key={i.id} className="py-3 text-sm" data-testid="invoice">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span>
+                        <span className="font-medium">{i.subscription.product.name} · {i.period}</span>
+                        <span className="text-muted"> · vence {formatDay(i.dueDate)}</span>
+                      </span>
+                      <span className="flex items-center gap-2">
+                        {formatMoney(i.amount, i.currency)} <StatusBadge map={INV_LABEL} value={i.status} />
+                      </span>
+                    </div>
+                    {(i.status === "PENDIENTE" || i.status === "VENCIDA") && (
+                      <form action={recordPaymentAction} className="mt-2 flex flex-wrap items-end gap-2">
+                        <input type="hidden" name="invoiceId" value={i.id} />
+                        <input name="amount" defaultValue={i.amount.toString()} inputMode="decimal" className={input + " w-32"} aria-label="Importe" />
+                        <select name="method" className={input + " w-auto"} aria-label="Medio" defaultValue={c.country === "AR" ? "mercado_pago" : "transferencia"}>
+                          <option value="transferencia">Transferencia</option>
+                          <option value="mercado_pago">Mercado Pago</option>
+                          <option value="stripe">Stripe</option>
+                          <option value="efectivo">Efectivo</option>
+                          <option value="otro">Otro</option>
+                        </select>
+                        <input name="providerRef" placeholder="Referencia (opcional)" className={input + " w-44"} />
+                        <button className={btn.primary} type="submit">Registrar pago</button>
+                      </form>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+
+          <Card title="Tickets">
+            {c.tickets.length === 0 ? (
+              <Empty>Sin tickets.</Empty>
+            ) : (
+              <ul className="divide-y divide-line text-sm">
+                {c.tickets.map((t) => (
+                  <li key={t.id} className="py-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-medium">{t.subject}</span>
+                      <StatusBadge map={TICKET_LABEL} value={t.status} />
+                    </div>
+                    {t.messages[0] && <p className="line-clamp-2 text-muted">{t.messages[0].body}</p>}
+                  </li>
+                ))}
+              </ul>
+            )}
+            <form action={createTicketAction} className="mt-3 grid gap-2 sm:grid-cols-[1fr_auto]">
+              <input type="hidden" name="customerId" value={c.id} />
+              <input name="subject" placeholder="Asunto" className={input} required />
+              <select name="channel" className={input + " w-auto"} defaultValue="MAIL">
+                <option value="MAIL">Mail</option>
+                <option value="WHATSAPP">WhatsApp</option>
+                <option value="CHAT">Chat</option>
+                <option value="TELEFONO">Teléfono</option>
+              </select>
+              <textarea name="body" placeholder="Mensaje" className={input + " h-20 py-2 sm:col-span-2"} required />
+              <button className={btn.secondary + " sm:col-span-2"} type="submit">Abrir ticket</button>
+            </form>
+          </Card>
+        </div>
+
+        <div className="flex flex-col gap-4">
+          <Card title="Asignar producto">
+            <form action={createSubscriptionAction} className="flex flex-col gap-3">
+              <input type="hidden" name="customerId" value={c.id} />
+              <Field label="Producto">
+                <select name="product" className={input} defaultValue={c.country === "AR" ? "ALDIA" : "PAYROLL"}>
+                  <option value="ALDIA">AlDía</option>
+                  <option value="PAYROLL">Payroll</option>
+                </select>
+              </Field>
+              <div className="grid grid-cols-2 gap-2">
+                <Field label="Plan"><input name="plan" defaultValue="base" className={input} required /></Field>
+                <Field label={`Precio (${c.currency})`}><input name="price" inputMode="decimal" className={input} required /></Field>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <Field label="Ciclo">
+                  <select name="cycle" className={input} defaultValue="MENSUAL">
+                    <option value="MENSUAL">Mensual</option>
+                    <option value="ANUAL">Anual</option>
+                  </select>
+                </Field>
+                <Field label="Días de prueba"><input name="trialDays" type="number" min={0} max={90} defaultValue={14} className={input} /></Field>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <Field label="Al terminar la prueba sin pago">
+                  <select name="trialEndBehavior" className={input} defaultValue="GRACIA">
+                    <option value="GRACIA">Gracia</option>
+                    <option value="SUSPENDIDA">Solo lectura</option>
+                  </select>
+                </Field>
+                <Field label="Días de gracia"><input name="graceDays" type="number" min={1} max={30} defaultValue={7} className={input} /></Field>
+              </div>
+              <Field label="Mail del administrador del cliente">
+                <input name="adminEmail" type="email" defaultValue={c.contactEmail ?? ""} className={input} required />
+              </Field>
+              <Field label="Nombre del administrador"><input name="adminName" defaultValue={c.contactName ?? ""} className={input} /></Field>
+              <Field label="Límite de propiedades" hint="AlDía. Vacío = sin límite.">
+                <input name="maxProperties" type="number" min={1} className={input} />
+              </Field>
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" name="sendInvite" defaultChecked /> Mandarle la invitación por mail
+              </label>
+              <button className={btn.primary} type="submit">Asignar y dar de alta</button>
+            </form>
+          </Card>
+
+          <Card title="Pagos">
+            {c.payments.length === 0 ? (
+              <Empty>Sin pagos registrados.</Empty>
+            ) : (
+              <ul className="divide-y divide-line text-sm">
+                {c.payments.map((p) => (
+                  <li key={p.id} className="flex items-center justify-between gap-2 py-2">
+                    <span className="text-muted">{formatDay(p.paidAt)} · {p.method}</span>
+                    <span className="font-medium">{formatMoney(p.amount, p.currency)}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+
+          <Card title="Bitácora del cliente">
+            {c.auditLogs.length === 0 ? (
+              <Empty>Sin movimientos.</Empty>
+            ) : (
+              <ul className="flex flex-col gap-2 text-xs">
+                {c.auditLogs.map((l) => (
+                  <li key={l.id}>
+                    <span className="text-muted">{formatDateTime(l.createdAt)}</span>{" "}
+                    <Badge tone={l.actorType === "AGENTE" ? "info" : l.actorType === "SISTEMA" ? "muted" : "ok"}>{l.actorType.toLowerCase()}</Badge>{" "}
+                    <span className="font-medium">{l.action}</span>
+                    {l.meta && typeof l.meta === "object" && "to" in (l.meta as object) && (
+                      <span className="text-muted"> → {String((l.meta as Record<string, unknown>).to)}</span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+        </div>
+      </div>
+    </>
+  );
+}
