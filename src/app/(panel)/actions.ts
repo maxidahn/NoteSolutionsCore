@@ -8,7 +8,8 @@ import { Prisma } from "@prisma/client";
 import { requireOwner } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { audit } from "@/lib/audit";
-import { ensureProducts } from "@/lib/catalog";
+import { ensureProducts, listPriceFor } from "@/lib/catalog";
+import { cycleAmount } from "@/lib/pricing";
 import { addDays, todayFor } from "@/lib/dates";
 import { generateInvoices, recordPayment } from "@/lib/billing";
 import { provision, recompute } from "@/lib/subscriptions";
@@ -60,7 +61,12 @@ const subSchema = z.object({
   customerId: z.string().min(1),
   product: z.enum(["ALDIA", "PAYROLL"]),
   plan: z.string().trim().min(1).max(40),
-  price: z.coerce.number().positive("El precio tiene que ser mayor a cero").max(100_000_000),
+  /** Vacío = precio de lista del país del cliente (Productos). Con valor = precio especial para este cliente. */
+  price: z
+    .string()
+    .trim()
+    .transform((s) => (s ? Number(s.replace(",", ".")) : null))
+    .pipe(z.number().positive("El precio tiene que ser mayor a cero").max(100_000_000).nullable()),
   cycle: z.enum(["MENSUAL", "ANUAL"]),
   trialDays: z.coerce.number().int().min(0).max(90),
   trialEndBehavior: z.enum(["GRACIA", "SUSPENDIDA"]),
@@ -85,14 +91,25 @@ export async function createSubscriptionAction(fd: FormData): Promise<void> {
   if (!customer) back("/clientes", { error: "No existe ese cliente" });
   await ensureProducts();
   const product = await db.product.findUniqueOrThrow({ where: { code: d.product } });
+  if (!product.active) back(path, { error: `${product.name} está desactivado en la librería de productos.` });
+  // Un cliente puede tener varios productos, pero una sola suscripción no cancelada de cada uno.
+  const dup = await db.subscription.findFirst({ where: { customerId: customer.id, productId: product.id, status: { not: "CANCELADA" } } });
+  if (dup) back(path, { error: `${customer.name} ya tiene ${product.name}. Para cambiar el precio usá "Aplicar precio de lista".` });
+  // Precio: foto del precio de lista del país del cliente, salvo que el dueño ponga un precio especial.
+  const list = await listPriceFor(product.id, customer.country);
+  if (d.price === null && !list)
+    back(path, { error: `${product.name} no tiene precio de lista para ${customer.country === "AR" ? "Argentina" : "México"}. Cargalo en Productos o poné un precio especial.` });
+  const price = d.price !== null ? new Prisma.Decimal(d.price) : cycleAmount(list!.monthlyAmount, d.cycle);
+  const currency = list?.currency ?? customer.currency;
+  const priceSource = d.price !== null ? "especial" : "lista";
   const today = todayFor(customer.country);
   const sub = await db.subscription.create({
     data: {
       customerId: customer.id,
       productId: product.id,
       plan: d.plan,
-      price: new Prisma.Decimal(d.price),
-      currency: customer.currency,
+      price,
+      currency,
       cycle: d.cycle,
       status: d.trialDays > 0 ? "PRUEBA" : "ACTIVA",
       trialEndsAt: d.trialDays > 0 ? addDays(today, d.trialDays) : null,
@@ -105,7 +122,7 @@ export async function createSubscriptionAction(fd: FormData): Promise<void> {
   });
   await audit(owner.actor, "subscription.create", "Subscription", sub.id, {
     customerId: customer.id,
-    meta: { product: d.product, plan: d.plan, price: d.price },
+    meta: { product: d.product, plan: d.plan, price: price.toString(), currency, priceSource },
   });
   try {
     const p = await provision(sub.id, owner.actor, { sendInvite: d.sendInvite === "on" });

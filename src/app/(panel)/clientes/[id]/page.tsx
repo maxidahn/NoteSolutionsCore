@@ -6,6 +6,8 @@ import { formatDateTime, formatDay } from "@/lib/dates";
 import { formatMoney } from "@/lib/format";
 import { Badge, btn, Card, Empty, Field, Flash, flashFrom, input, INV_LABEL, PageHeader, StatusBadge, SUB_LABEL, TICKET_LABEL } from "@/components/ui";
 import { createSubscriptionAction, createTicketAction, recordPaymentAction, requestCancelAction, requestDataDeletionAction, syncSubscriptionAction } from "../../actions";
+import { applyListPriceAction } from "../../productos/actions";
+import { cycleAmount, differsFromList } from "@/lib/pricing";
 
 export const metadata = { title: "Cliente" };
 
@@ -30,6 +32,11 @@ export default async function ClientePage({
     },
   });
   if (!c) notFound();
+  // Librería de productos: precios de lista del país del cliente y productos que ya tiene.
+  const products = await db.product.findMany({ orderBy: { name: "asc" }, include: { prices: { where: { country: c.country, active: true } } } });
+  const listFor = (productId: string) => products.find((p) => p.id === productId)?.prices[0] ?? null;
+  const assigned = new Set(c.subscriptions.filter((s) => s.status !== "CANCELADA").map((s) => s.productId));
+  const assignable = products.filter((p) => p.active && !assigned.has(p.id));
 
   return (
     <>
@@ -60,6 +67,17 @@ export default async function ClientePage({
                       </p>
                       <StatusBadge map={SUB_LABEL} value={s.status} />
                     </div>
+                    {s.status !== "CANCELADA" && differsFromList(s, listFor(s.productId)) && (
+                      <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-warn-soft px-3 py-2 text-xs" data-testid="precio-distinto">
+                        <span>
+                          Precio de lista actual: <strong>{formatMoney(cycleAmount(listFor(s.productId)!.monthlyAmount, s.cycle), listFor(s.productId)!.currency)}</strong> / {s.cycle === "MENSUAL" ? "mes" : "año"}
+                        </span>
+                        <form action={applyListPriceAction}>
+                          <input type="hidden" name="subscriptionId" value={s.id} />
+                          <button className={btn.secondary + " h-8"} type="submit">Aplicar precio de lista</button>
+                        </form>
+                      </div>
+                    )}
                     <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-xs text-muted sm:grid-cols-4">
                       <div><dt>Prueba hasta</dt><dd className="text-ink">{formatDay(s.trialEndsAt)}</dd></div>
                       <div><dt>Pagado hasta</dt><dd className="text-ink">{formatDay(s.currentPeriodEnd)}</dd></div>
@@ -185,17 +203,25 @@ export default async function ClientePage({
 
         <div className="flex flex-col gap-4">
           <Card title="Asignar producto">
+            {assignable.length === 0 ? (
+              <Empty>Ya tiene todos los productos disponibles.</Empty>
+            ) : (
             <form action={createSubscriptionAction} className="flex flex-col gap-3">
               <input type="hidden" name="customerId" value={c.id} />
               <Field label="Producto">
-                <select name="product" className={input} defaultValue={c.country === "AR" ? "ALDIA" : "PAYROLL"}>
-                  <option value="ALDIA">AlDía</option>
-                  <option value="PAYROLL">Payroll</option>
+                <select name="product" className={input} defaultValue={assignable[0].code}>
+                  {assignable.map((p) => (
+                    <option key={p.id} value={p.code}>
+                      {p.name} · {p.prices[0] ? `${formatMoney(p.prices[0].monthlyAmount, p.prices[0].currency)} / mes` : "sin precio de lista"}
+                    </option>
+                  ))}
                 </select>
               </Field>
               <div className="grid grid-cols-2 gap-2">
                 <Field label="Plan"><input name="plan" defaultValue="base" className={input} required /></Field>
-                <Field label={`Precio (${c.currency})`}><input name="price" inputMode="decimal" className={input} required /></Field>
+                <Field label="Precio especial" hint="Vacío = precio de lista">
+                  <input name="price" inputMode="decimal" placeholder="De lista" className={input} />
+                </Field>
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <Field label="Ciclo">
@@ -227,6 +253,7 @@ export default async function ClientePage({
               </label>
               <button className={btn.primary} type="submit">Asignar y dar de alta</button>
             </form>
+            )}
           </Card>
 
           <Card title="Pagos">

@@ -5,6 +5,7 @@ import type { ActionName } from "../approvals";
 
 export type Permission =
   | "customers:read"
+  | "products:read"
   | "subscriptions:read"
   | "usage:read"
   | "invoices:read"
@@ -17,6 +18,7 @@ export type Permission =
 export const ROLE_PERMISSIONS: Record<AgentRole, Permission[]> = {
   GERENTE: [
     "customers:read",
+    "products:read",
     "subscriptions:read",
     "usage:read",
     "invoices:read",
@@ -25,7 +27,7 @@ export const ROLE_PERMISSIONS: Record<AgentRole, Permission[]> = {
     "approvals:read",
     "approvals:create",
   ],
-  CONTACT_CENTER: ["customers:read", "subscriptions:read", "usage:read", "tickets:read", "tickets:write", "approvals:create"],
+  CONTACT_CENTER: ["customers:read", "products:read", "subscriptions:read", "usage:read", "tickets:read", "tickets:write", "approvals:create"],
   PAGOS: ["customers:read", "subscriptions:read", "invoices:read", "invoices:remind", "approvals:read", "approvals:create"],
 };
 

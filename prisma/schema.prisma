@@ -147,8 +147,31 @@ model Product {
   secretEnv String?
   active    Boolean     @default(true)
   createdAt DateTime    @default(now())
+  /// Librería de productos: descripción corta para el panel.
+  description String?
+  /// Repositorio del producto en GitHub (relación 1 a 1: un repositorio no puede ser de dos productos).
+  repoUrl    String?  @unique
+  repoBranch String   @default("main")
+  updatedAt  DateTime @default(now()) @updatedAt
 
   subscriptions Subscription[]
+  prices        ProductPrice[]
+}
+
+/// Precio de lista mensual de un producto en un país. Al asignar el producto a un cliente se copia
+/// a la suscripción (foto): cambiar la lista no cambia suscripciones existentes.
+model ProductPrice {
+  id            String   @id @default(cuid())
+  productId     String
+  product       Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  country       Country
+  currency      Currency
+  monthlyAmount Decimal  @db.Decimal(12, 2)
+  active        Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@unique([productId, country])
 }
 
 model Subscription {
