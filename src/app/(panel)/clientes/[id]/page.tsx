@@ -62,7 +62,13 @@ export default async function ClientePage({
                     </div>
                     <dl className="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-xs text-muted sm:grid-cols-4">
                       <div><dt>Prueba hasta</dt><dd className="text-ink">{formatDay(s.trialEndsAt)}</dd></div>
-                      <div><dt>Pagado hasta</dt><dd className="text-ink">{formatDay(s.currentPeriodEnd)}</dd></div>
+                      <div>
+                        <dt>Pagado hasta</dt>
+                        <dd className="text-ink">
+                          {formatDay(s.currentPeriodEnd)}
+                          {s.billingSource === "SHOPIFY" && <span className="ml-1 text-muted">· cobra Shopify</span>}
+                        </dd>
+                      </div>
                       <div><dt>Gracia</dt><dd className="text-ink">{s.graceDays} días{s.graceExtendedUntil ? ` · extendida al ${formatDay(s.graceExtendedUntil)}` : ""}</dd></div>
                       <div>
                         <dt>En el producto</dt>

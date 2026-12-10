@@ -32,7 +32,11 @@ export default async function ClientesPage({ searchParams }: { searchParams: SP 
 
   return (
     <>
-      <PageHeader title="Clientes" subtitle={`${customers.length} ${customers.length === 1 ? "cliente" : "clientes"}`} />
+      <PageHeader
+        title="Clientes"
+        subtitle={`${customers.length} ${customers.length === 1 ? "cliente" : "clientes"}`}
+        action={<Link href="/clientes/vincular" className={btn.secondary}>Vincular existente</Link>}
+      />
       <Flash {...flash} />
       <div className="grid gap-4 lg:grid-cols-[1fr_320px]">
         <div className="flex flex-col gap-3">

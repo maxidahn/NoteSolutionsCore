@@ -8,4 +8,5 @@ export const ACTION_LABEL: Record<string, string> = {
   "invoice.void": "Anular factura",
   "customer.update": "Cambiar datos del cliente",
   borrar_datos: "Borrar datos del cliente",
+  "shopify.revisar_reembolso": "Revisar reembolso de Shopify",
 };

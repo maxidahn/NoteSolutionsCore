@@ -18,6 +18,8 @@ HQ maneja plata y acceso de clientes. Estas reglas valen para cualquier persona 
 2. **La baja nunca es automática.** La tarea diaria solo la propone. La decide el dueño en Aprobaciones.
 3. **El estado se cambia en HQ y después se sincroniza** con `sync()` de `src/lib/subscriptions.ts`. Los productos no deciden su propia suscripción.
 4. **Las fechas usan la zona horaria del cliente** (`todayFor(country)` de `src/lib/dates.ts`), nunca la del servidor.
+5. **Shopify solo suma con pedidos pagados.** `orders/paid` crea o extiende licencias (`src/lib/shopify/process.ts`). `orders/cancelled` y `refunds/create` solo crean la aprobación `shopify.revisar_reembolso`, que no cambia nada al aprobarse. Nunca se corta acceso por un aviso de Shopify: si no hay renovación, decide el ciclo de vida.
+6. **Las licencias con `billingSource = SHOPIFY` no generan facturas por período** y su deuda corre desde el día siguiente a `currentPeriodEnd`. Cada pedido se aplica una sola vez (`ShopifyOrderLine.lineItemId` único) y cada aviso una vez (`ShopifyEvent.webhookId` único).
 
 ## Seguridad
 
@@ -27,7 +29,8 @@ HQ maneja plata y acceso de clientes. Estas reglas valen para cualquier persona 
 4. **No se guardan secretos en la base.** `Product.secretEnv` guarda el *nombre* de la variable de entorno, no su valor. Los tokens de agentes y los links de ingreso se guardan solo como hash SHA-256.
 5. **Los agentes nunca reciben secretos** ni datos que su rol no necesita. Los permisos están en `src/lib/agents/permissions.ts`. Un token puede tener menos permisos que su rol, nunca más.
 6. **Las llamadas a productos van firmadas** con `PlatformClient` (HMAC-SHA256 sobre `timestamp\nMÉTODO\nruta\nsha256(cuerpo)`) y con `Idempotency-Key` en POST, PATCH y DELETE.
-7. **Todo cambio deja rastro** en la bitácora con `audit()`, diciendo quién lo hizo: dueño, agente o sistema.
+7. **Los avisos de Shopify se verifican** con `verifyShopifyHmac()` (HMAC-SHA256 en base64 del cuerpo crudo) y el dominio de la tienda antes de guardar nada. Del pedido se guarda solo `summarize()`: nunca dirección ni teléfono.
+8. **Todo cambio deja rastro** en la bitácora con `audit()`, diciendo quién lo hizo: dueño, agente o sistema.
 
 ## Código y textos
 

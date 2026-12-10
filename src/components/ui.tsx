@@ -102,6 +102,12 @@ export const APPROVAL_LABEL: Record<ApprovalStatus, [string, Tone]> = {
   VENCIDA: ["Vencida", "muted"],
   EJECUTADA: ["Ejecutada", "ok"],
 };
+export const SHOPIFY_EVENT_LABEL: Record<"RECIBIDO" | "PROCESADO" | "IGNORADO" | "ERROR", [string, Tone]> = {
+  RECIBIDO: ["Recibido", "info"],
+  PROCESADO: ["Procesado", "ok"],
+  IGNORADO: ["Ignorado", "muted"],
+  ERROR: ["Con error", "bad"],
+};
 export const TICKET_LABEL: Record<TicketStatus, [string, Tone]> = {
   ABIERTO: ["Abierto", "warn"],
   EN_CURSO: ["En curso", "info"],

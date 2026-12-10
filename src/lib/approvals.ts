@@ -49,6 +49,17 @@ export const ACTIONS = {
     label: "Borrar los datos del cliente en el producto",
     schema: z.object({ subscriptionId: z.string().min(1) }),
   },
+  /** Lo pide solo el sistema al llegar una cancelación o un reembolso de Shopify. No cambia nada: es un aviso con decisión. */
+  "shopify.revisar_reembolso": {
+    label: "Revisar un reembolso o cancelación de Shopify",
+    schema: z.object({
+      orderId: z.string().min(1),
+      orderName: z.string(),
+      motivo: z.enum(["reembolso", "cancelacion"]),
+      monto: z.string().nullable(),
+      moneda: z.string().nullable(),
+    }),
+  },
 } as const;
 
 export type ActionName = keyof typeof ACTIONS;
@@ -189,6 +200,9 @@ async function runAction(action: ActionName, payload: Record<string, unknown>, a
       });
       return { customerId: c.id, updated: Object.keys(payload.changes as object) };
     }
+    case "shopify.revisar_reembolso":
+      // Aprobar es marcarlo como revisado. Si corresponde, la baja o la anulación se piden aparte desde la ficha.
+      return { revisado: true, cambios: "ninguno" };
     case "borrar_datos": {
       const { adapterFor } = await import("./products");
       const sub = await db.subscription.findUniqueOrThrow({

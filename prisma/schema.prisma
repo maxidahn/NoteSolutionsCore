@@ -38,6 +38,20 @@ enum BillingCycle {
   ANUAL
 }
 
+/// Quién cobra la suscripción. HQ: facturas por período y pagos cargados en HQ. SHOPIFY: cada pedido pagado
+/// (primera compra y renovaciones) corre el "pagado hasta"; si no llega la renovación, se debe desde el día siguiente.
+enum BillingSource {
+  HQ
+  SHOPIFY
+}
+
+enum ShopifyEventStatus {
+  RECIBIDO
+  PROCESADO
+  IGNORADO
+  ERROR
+}
+
 /// Mismos valores que el estado de suscripción de los productos.
 enum SubscriptionStatus {
   PRUEBA
@@ -111,20 +125,22 @@ enum AgentRole {
 }
 
 model Customer {
-  id           String   @id @default(cuid())
-  name         String // nombre comercial
-  country      Country
-  currency     Currency
-  contactName  String?
-  contactEmail String?
-  contactPhone String?
-  legalName    String? // razón social
-  taxId        String? // CUIT / RFC
-  taxRegime    String? // condición frente al IVA / régimen fiscal
-  address      String?
-  notes        String?
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  id                String   @id @default(cuid())
+  name              String // nombre comercial
+  country           Country
+  currency          Currency
+  contactName       String?
+  contactEmail      String?
+  contactPhone      String?
+  legalName         String? // razón social
+  taxId             String? // CUIT / RFC
+  taxRegime         String? // condición frente al IVA / régimen fiscal
+  address           String?
+  notes             String?
+  /// Cliente de Shopify que lo compró (id numérico como texto).
+  shopifyCustomerId String?  @unique
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
 
   subscriptions Subscription[]
   invoices      Invoice[]
@@ -161,6 +177,7 @@ model Subscription {
   price              Decimal             @db.Decimal(12, 2)
   currency           Currency
   cycle              BillingCycle        @default(MENSUAL)
+  billingSource      BillingSource       @default(HQ)
   status             SubscriptionStatus  @default(PRUEBA)
   trialEndBehavior   TrialEndBehavior    @default(GRACIA)
   trialEndsAt        DateTime?           @db.Date
@@ -186,9 +203,10 @@ model Subscription {
   createdAt          DateTime            @default(now())
   updatedAt          DateTime            @updatedAt
 
-  invoices  Invoice[]
-  tickets   Ticket[]
-  approvals Approval[]
+  invoices     Invoice[]
+  tickets      Ticket[]
+  approvals    Approval[]
+  shopifyLines ShopifyOrderLine[]
 
   @@index([customerId])
   @@index([status])
@@ -345,4 +363,55 @@ model Session {
   tokenHash String   @unique
   expiresAt DateTime
   createdAt DateTime @default(now())
+}
+
+/// Qué licencia da cada SKU de Shopify. Lo edita el dueño en la pantalla Shopify.
+model ShopifySku {
+  id            String      @id @default(cuid())
+  sku           String      @unique
+  productCode   ProductCode
+  plan          String
+  /// Meses que suma cada unidad comprada.
+  months        Int
+  maxProperties Int?
+  active        Boolean     @default(true)
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+}
+
+/// Cada aviso (webhook) de Shopify que llegó. Se deduplica por X-Shopify-Webhook-Id.
+/// `summary` guarda solo lo necesario para procesarlo (no la dirección ni el teléfono del comprador).
+model ShopifyEvent {
+  id          String             @id @default(cuid())
+  webhookId   String             @unique
+  topic       String
+  shopDomain  String
+  orderId     String?
+  orderName   String?
+  status      ShopifyEventStatus @default(RECIBIDO)
+  /// Qué hizo HQ con el aviso (para el dueño).
+  result      String?
+  error       String?
+  summary     Json?
+  receivedAt  DateTime           @default(now())
+  processedAt DateTime?
+
+  @@index([receivedAt])
+  @@index([status, receivedAt])
+  @@index([orderId])
+}
+
+/// Línea de pedido de Shopify ya aplicada a una suscripción: un mismo pedido nunca suma dos veces.
+model ShopifyOrderLine {
+  id             String       @id @default(cuid())
+  lineItemId     String       @unique
+  orderId        String
+  orderName      String
+  subscriptionId String
+  subscription   Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Restrict)
+  invoiceId      String?
+  months         Int
+  createdAt      DateTime     @default(now())
+
+  @@index([orderId])
 }

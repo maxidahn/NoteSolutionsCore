@@ -13,7 +13,8 @@ Agentes ──(token + permiso por rol)──▶ HQ ──(firma HMAC + idempote
 ## Qué hace
 
 - **Inicio**: cobrado contra facturado del mes, clientes por estado, vencimientos de los próximos 7 días, facturas vencidas, aprobaciones pendientes, tickets abiertos y errores de sincronización.
-- **Clientes**: lista con filtros (texto, país, estado) y alta.
+- **Clientes**: lista con filtros (texto, país, estado) y alta. *Vincular existente* conecta a HQ una inmobiliaria que ya existía en AlDía sin pasar por HQ.
+- **Shopify**: qué SKU de la tienda corresponde a qué producto y plan, los últimos avisos recibidos (con *Reprocesar* para los que fallaron) y los datos para conectar la tienda.
 - **Ficha del cliente**: productos con su estado, alta en el producto, botón *Sincronizar*, *Exportar datos* (descarga el JSON completo del cliente en AlDía), *Pedir baja*, *Pedir borrado de datos* (solo con la baja hecha), facturas con *Registrar pago*, pagos, tickets y bitácora del cliente.
 - **Aprobaciones**: aprobar (y ejecutar en el momento) o rechazar lo que piden los agentes o la tarea diaria.
 - **Bitácora**: todo lo que hizo cada persona, agente y tarea automática.
@@ -48,6 +49,8 @@ Antes de pedir el borrado, conviene descargar *Exportar datos* para entregársel
 | `CRON_SECRET` | Secreto de la tarea diaria |
 | `ALDIA_API_URL` | URL de la instalación compartida de AlDía |
 | `ALDIA_PLATFORM_SECRET` | Mismo valor que `PLATFORM_SECRET` en AlDía |
+| `SHOPIFY_WEBHOOK_SECRET` | Secreto de la app de Shopify con el que se firman los avisos. Sin esta variable, `/api/webhooks/shopify` responde 404 |
+| `SHOPIFY_SHOP_DOMAIN` | Dominio `*.myshopify.com` de la tienda. Los avisos de otra tienda se rechazan |
 | `ALLOW_TIME_TRAVEL` | Solo para pruebas: permite `?today=AAAA-MM-DD` en la tarea diaria en producción. No usar |
 
 ## Correrlo en local
@@ -78,12 +81,37 @@ npm test
 npm run typecheck && npm run lint
 ```
 
+## Pedidos de Shopify
+
+Shopify cobra la suscripción (Shopify Subscriptions) y el cliente la gestiona desde su cuenta de Shopify. HQ sigue siendo la fuente de verdad y trabaja **solo con pedidos pagados**:
+
+- **Primera compra** de un SKU: crea el cliente (si no existe), la licencia con *cobra Shopify*, una factura pagada y su pago, y da el alta en el producto. En AlDía crea la inmobiliaria e invita al mail del comprador. Payroll se da de alta a mano.
+- **Cada renovación pagada** extiende *pagado hasta* desde la fecha mayor entre el *pagado hasta* vigente y hoy, por los meses del SKU.
+- **Si no llega la renovación**, corre el ciclo de vida de siempre contando desde el día siguiente a *pagado hasta*. HQ no genera facturas por período para estas licencias.
+- **Cancelaciones y reembolsos no cortan nada**: crean una aprobación *Revisar reembolso de Shopify* para que el dueño decida (aprobarla no cambia nada; la baja o la anulación se piden aparte).
+- El cliente se busca por su id de cliente de Shopify y, si no está, por el mail de contacto.
+- Cada pedido se aplica una sola vez (por línea del pedido) y cada aviso se cuenta una vez (por `X-Shopify-Webhook-Id`). Se guarda la moneda del pedido.
+- Un SKU sin mapear deja el aviso en **Error** con el texto *SKU sin mapear*: se mapea en la pantalla Shopify y se aprieta *Reprocesar*.
+- Del pedido se guarda solo lo necesario (id, nombre, mail, empresa, país, moneda, líneas). Nunca dirección ni teléfono.
+
+Para conectar la tienda:
+
+1. En el Dev Dashboard de Shopify, crear una app para la tienda con el permiso `read_orders` e instalarla.
+2. Suscribir los temas `orders/paid`, `orders/cancelled` y `refunds/create` a `APP_URL/api/webhooks/shopify` (formato JSON). Cualquier otro tema responde 200 y se ignora.
+3. Cargar en HQ `SHOPIFY_WEBHOOK_SECRET` (el secreto de la app) y `SHOPIFY_SHOP_DOMAIN`.
+4. En la pantalla **Shopify**, cargar cada SKU con su producto, plan, meses que paga y límite de propiedades.
+
+## Vincular una inmobiliaria existente
+
+*Clientes → Vincular existente* lista las inmobiliarias de AlDía que no tienen referencia de HQ. Por cada una se cargan los datos del cliente, el plan, el precio, quién cobra (HQ o Shopify), el estado y hasta cuándo está pagada. Al vincular, HQ crea el cliente y la licencia, AlDía guarda la referencia (`POST /api/platform/organizations/:id/link`, responde 409 si ya estaba vinculada a otra) y se le manda el estado. Si AlDía rechaza el vínculo, HQ no deja nada creado. Solo el dueño puede vincular y queda en la bitácora.
+
 ## Desplegar en Railway
 
 1. Un proyecto nuevo con **PostgreSQL** y un servicio **web** conectado a este repositorio. `railway.json` ya define build, arranque (aplica las migraciones) y el chequeo de salud en `/api/health`.
 2. En el servicio web, cargar las variables de la tabla. `DATABASE_URL` se toma del Postgres del proyecto.
 3. Un servicio **cron** con el mismo repositorio, comando `npm run cron` y horario diario (por ejemplo `0 9 * * *`, 6 de la mañana en Argentina). Necesita `APP_URL` y `CRON_SECRET`.
 4. En AlDía, cargar `PLATFORM_SECRET` con el mismo valor que `ALDIA_PLATFORM_SECRET`.
+5. Para Shopify, cargar `SHOPIFY_WEBHOOK_SECRET` y `SHOPIFY_SHOP_DOMAIN` (ver *Pedidos de Shopify*).
 
 ## API para agentes
 

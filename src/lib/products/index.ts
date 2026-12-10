@@ -27,7 +27,22 @@ export interface ProductAdapter {
   exportData(sub: SubWithRelations): Promise<Record<string, unknown> | null>;
   /** Borra definitivamente los datos del cliente. El producto exige que esté CANCELADA. */
   deleteInstance(sub: SubWithRelations): Promise<{ deleted: boolean; manual?: boolean; detail?: Record<string, unknown> }>;
+  /** Instancias creadas antes de HQ (sin vincular). Solo productos con API. */
+  listUnlinked?(product: Product): Promise<RemoteInstance[]>;
+  /** Vincula una instancia existente con la suscripción (el producto guarda su id como hqRef). */
+  linkInstance?(sub: SubWithRelations): Promise<void>;
 }
+
+export type RemoteInstance = {
+  id: string;
+  name: string;
+  createdAt: string;
+  status: string;
+  plan: string | null;
+  paidUntil: string | null;
+  maxProperties: number | null;
+  usage: { properties: number; activeLeases: number; users: number; lastActivityAt: string | null } | null;
+};
 
 function clientFor(product: Product): PlatformClient {
   const baseUrl = product.baseUrl || readEnv(`${product.code}_API_URL`);
@@ -98,6 +113,52 @@ const aldia: ProductAdapter = {
       `/api/platform/organizations/${encodeURIComponent(sub.remoteOrgId)}/export`,
     );
     return r.data;
+  },
+  async listUnlinked(product) {
+    type Org = {
+      id: string;
+      hqRef: string | null;
+      name: string;
+      createdAt: string;
+      subscriptionStatus: string;
+      subscriptionPlan: string | null;
+      paidUntil: string | null;
+      maxProperties: number | null;
+    };
+    type Usage = { properties: number; activeLeases: number; users: Record<string, number>; lastActivityAt: string | null };
+    const client = clientFor(product);
+    const r = await client.call<{ organizations: Org[] }>("GET", "/api/platform/organizations");
+    const free = r.data.organizations.filter((o) => !o.hqRef).slice(0, 30);
+    return Promise.all(
+      free.map(async (o) => {
+        const u = await client
+          .call<Usage>("GET", `/api/platform/organizations/${encodeURIComponent(o.id)}/usage`)
+          .then((x) => x.data)
+          .catch(() => null);
+        return {
+          id: o.id,
+          name: o.name,
+          createdAt: o.createdAt,
+          status: o.subscriptionStatus,
+          plan: o.subscriptionPlan,
+          paidUntil: o.paidUntil,
+          maxProperties: o.maxProperties,
+          usage: u
+            ? { properties: u.properties, activeLeases: u.activeLeases, users: Object.values(u.users).reduce((a, b) => a + b, 0), lastActivityAt: u.lastActivityAt }
+            : null,
+        };
+      }),
+    );
+  },
+  async linkInstance(sub) {
+    if (!sub.remoteOrgId) throw new PlatformCallError(0, "no_instance", "Falta la inmobiliaria a vincular");
+    const body = { hqRef: sub.id };
+    await clientFor(sub.product).call(
+      "POST",
+      `/api/platform/organizations/${encodeURIComponent(sub.remoteOrgId)}/link`,
+      body,
+      idempotencyKey(["link", sub.id, sub.remoteOrgId], body),
+    );
   },
   async deleteInstance(sub) {
     if (!sub.remoteOrgId) throw new PlatformCallError(0, "no_instance", "Sin instancia creada en el producto");

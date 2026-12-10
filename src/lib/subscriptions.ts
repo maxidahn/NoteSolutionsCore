@@ -44,6 +44,7 @@ export async function recompute(
     oldestUnpaidDueDate: unpaid?.dueDate ?? null,
     graceExtendedUntil: sub.graceExtendedUntil,
     paidThrough: sub.currentPeriodEnd,
+    billingSource: sub.billingSource,
   });
 
   let current: SubWithRelations = sub;
@@ -73,7 +74,7 @@ export async function recompute(
 
   const needsSync = opts.force || current.lastSyncedStatus !== current.status || current.lastSyncError !== null;
   if (!needsSync) return { subscriptionId: sub.id, from: sub.status, to: r.status, synced: false, proposedCancel };
-  const s = await sync(current, actor, { today, daysOverdue: r.daysOverdue, dueDate: unpaid?.dueDate ?? null });
+  const s = await sync(current, actor, { today, daysOverdue: r.daysOverdue, dueDate: r.overdueSince ?? unpaid?.dueDate ?? null });
   return { subscriptionId: sub.id, from: sub.status, to: r.status, synced: s.ok, syncError: s.error, proposedCancel };
 }
 

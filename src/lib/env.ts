@@ -9,6 +9,10 @@ export const env = {
   resendApiKey: process.env.RESEND_API_KEY || undefined,
   emailFrom: process.env.EMAIL_FROM || "HQ <avisos@example.com>",
   cronSecret: process.env.CRON_SECRET || "",
+  /** Secreto de firma de los webhooks de la app de Shopify. Sin él, /api/webhooks/shopify responde 404. */
+  shopifyWebhookSecret: process.env.SHOPIFY_WEBHOOK_SECRET || "",
+  /** Dominio *.myshopify.com de la tienda. Si está, se rechazan avisos de otra tienda. */
+  shopifyShopDomain: (process.env.SHOPIFY_SHOP_DOMAIN ?? "").trim().toLowerCase(),
   /** Solo en desarrollo: permite simular la fecha en la tarea diaria (?today=AAAA-MM-DD). */
   allowTimeTravel: process.env.NODE_ENV !== "production" || process.env.ALLOW_TIME_TRAVEL === "true",
 };

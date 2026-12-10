@@ -11,8 +11,11 @@
 //                                         GRACIA o directo en SUSPENDIDA.
 //   Pago que cubre la deuda             → ACTIVA
 //   CANCELADA                           → no sale sola de ahí.
-import type { SubscriptionStatus, TrialEndBehavior } from "@prisma/client";
-import { daysBetween } from "./dates";
+//   Cobrada por Shopify                 → no hay facturas de HQ: cada pedido pagado corre el "pagado hasta".
+//                                         Si no llegó la renovación, se debe desde el día siguiente al
+//                                         "pagado hasta" y sigue la misma escalera.
+import type { BillingSource, SubscriptionStatus, TrialEndBehavior } from "@prisma/client";
+import { addDays, daysBetween } from "./dates";
 
 export const SUSPEND_UNTIL_DAY = 30;
 export const BLOCK_UNTIL_DAY = 90;
@@ -29,6 +32,8 @@ export type LifecycleInput = {
   graceExtendedUntil: Date | null;
   /** Pagado hasta (fin del último período pagado), o null. */
   paidThrough: Date | null;
+  /** Quién cobra. Con SHOPIFY la deuda sale del "pagado hasta", no de facturas. Por defecto HQ. */
+  billingSource?: BillingSource;
 };
 
 export type LifecycleResult = {
@@ -36,47 +41,53 @@ export type LifecycleResult = {
   daysOverdue: number;
   proposeCancel: boolean;
   reason: string;
+  /** Desde qué día se debe (vencimiento que se cuenta), o null si no hay deuda vencida. */
+  overdueSince: Date | null;
 };
 
 export function nextStatus(i: LifecycleInput): LifecycleResult {
-  if (i.status === "CANCELADA")
-    return { status: "CANCELADA", daysOverdue: 0, proposeCancel: false, reason: "Dada de baja" };
+  const r = decide(i);
+  return { ...r, overdueSince: r.daysOverdue > 0 ? r.since : null };
+}
+
+type Decision = Omit<LifecycleResult, "overdueSince"> & { since: Date | null };
+
+function decide(i: LifecycleInput): Decision {
+  const res = (status: SubscriptionStatus, daysOverdue: number, proposeCancel: boolean, reason: string, since: Date | null = null): Decision => ({
+    status,
+    daysOverdue,
+    proposeCancel,
+    reason,
+    since,
+  });
+  if (i.status === "CANCELADA") return res("CANCELADA", 0, false, "Dada de baja");
 
   const trialRunning = i.trialEndsAt !== null && i.today.getTime() <= i.trialEndsAt.getTime();
-  if (i.status === "PRUEBA" && trialRunning)
-    return { status: "PRUEBA", daysOverdue: 0, proposeCancel: false, reason: "Prueba vigente" };
+  if (i.status === "PRUEBA" && trialRunning) return res("PRUEBA", 0, false, "Prueba vigente");
 
   // Desde cuándo debe: la factura impaga más vieja; si viene de una prueba vencida sin factura, el fin de la prueba.
-  let since: Date | null = i.oldestUnpaidDueDate;
+  // Cobrada por Shopify: el día siguiente al "pagado hasta" si no llegó la renovación.
   const paidUp = i.paidThrough !== null && i.paidThrough.getTime() >= i.today.getTime();
+  let since: Date | null =
+    i.billingSource === "SHOPIFY" ? (i.paidThrough !== null && !paidUp ? addDays(i.paidThrough, 1) : null) : i.oldestUnpaidDueDate;
   const fromTrial = i.status === "PRUEBA" && i.trialEndsAt !== null && !trialRunning && !paidUp;
   if (fromTrial && (since === null || i.trialEndsAt!.getTime() < since.getTime())) since = i.trialEndsAt;
 
   const days = since ? daysBetween(since, i.today) : 0;
   if (days <= 0) {
     // Prueba vencida sin factura vencida todavía: sigue en prueba hasta que venza la primera factura.
-    if (fromTrial && i.oldestUnpaidDueDate !== null)
-      return { status: "PRUEBA", daysOverdue: 0, proposeCancel: false, reason: "Prueba terminada, primera factura sin vencer" };
-    return { status: "ACTIVA", daysOverdue: 0, proposeCancel: false, reason: "Sin deuda vencida" };
+    if (fromTrial && i.oldestUnpaidDueDate !== null) return res("PRUEBA", 0, false, "Prueba terminada, primera factura sin vencer");
+    return res("ACTIVA", 0, false, "Sin deuda vencida");
   }
 
   const extended = i.graceExtendedUntil !== null && i.today.getTime() <= i.graceExtendedUntil.getTime();
   const skipGrace = fromTrial && i.trialEndBehavior === "SUSPENDIDA";
 
-  if (days <= i.graceDays && !skipGrace)
-    return { status: "GRACIA", daysOverdue: days, proposeCancel: false, reason: `Vencido hace ${days} días` };
-  if (extended)
-    return { status: "GRACIA", daysOverdue: days, proposeCancel: false, reason: `Gracia extendida (vencido hace ${days} días)` };
-  if (days <= SUSPEND_UNTIL_DAY)
-    return { status: "SUSPENDIDA", daysOverdue: days, proposeCancel: false, reason: `Vencido hace ${days} días` };
-  if (days <= BLOCK_UNTIL_DAY)
-    return { status: "BLOQUEADA", daysOverdue: days, proposeCancel: false, reason: `Vencido hace ${days} días` };
-  return {
-    status: "BLOQUEADA",
-    daysOverdue: days,
-    proposeCancel: true,
-    reason: `Vencido hace ${days} días: se propone la baja (requiere aprobación)`,
-  };
+  if (days <= i.graceDays && !skipGrace) return res("GRACIA", days, false, `Vencido hace ${days} días`, since);
+  if (extended) return res("GRACIA", days, false, `Gracia extendida (vencido hace ${days} días)`, since);
+  if (days <= SUSPEND_UNTIL_DAY) return res("SUSPENDIDA", days, false, `Vencido hace ${days} días`, since);
+  if (days <= BLOCK_UNTIL_DAY) return res("BLOQUEADA", days, false, `Vencido hace ${days} días`, since);
+  return res("BLOQUEADA", days, true, `Vencido hace ${days} días: se propone la baja (requiere aprobación)`, since);
 }
 
 /** Acceso que da cada estado en el producto (espejo de la regla de los productos). */

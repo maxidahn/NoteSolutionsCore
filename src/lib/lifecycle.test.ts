@@ -82,3 +82,29 @@ test("extensión de gracia aprobada frena la suspensión mientras dura", () => {
   assert.equal(run({ oldestUnpaidDueDate: due, graceExtendedUntil: d("2026-12-22") }).status, "GRACIA");
   assert.equal(run({ oldestUnpaidDueDate: due, graceExtendedUntil: d("2026-12-19") }).status, "SUSPENDIDA");
 });
+
+test("cobrada por Shopify: la deuda sale del pagado hasta, no de facturas", () => {
+  const shop = (paidThrough: string | null, extra: Partial<LifecycleInput> = {}) =>
+    run({ billingSource: "SHOPIFY", paidThrough: paidThrough ? d(paidThrough) : null, ...extra });
+  assert.equal(shop("2026-12-25").status, "ACTIVA"); // pagado hacia adelante
+  assert.equal(shop("2026-12-20").status, "ACTIVA"); // hoy es el día de la renovación
+  assert.equal(shop("2026-12-19").status, "ACTIVA"); // se debe desde hoy: todavía no venció
+  const g = shop("2026-12-18"); // se debe desde ayer
+  assert.equal(g.status, "GRACIA");
+  assert.equal(g.daysOverdue, 1);
+  assert.equal(g.overdueSince?.toISOString().slice(0, 10), "2026-12-19");
+  assert.equal(shop("2026-12-11").status, "SUSPENDIDA"); // 8 días
+  assert.equal(shop("2026-11-19").status, "SUSPENDIDA"); // 30 días
+  assert.equal(shop("2026-11-18").status, "BLOQUEADA"); // 31 días
+  assert.equal(shop("2026-09-19").proposeCancel, true); // 91 días: se propone, nunca automática
+  // Las facturas de HQ no cuentan para una suscripción de Shopify
+  assert.equal(shop("2026-12-25", { oldestUnpaidDueDate: d("2026-11-01") }).status, "ACTIVA");
+  // Llega la renovación (pagado hasta se corre): vuelve a ACTIVA
+  assert.equal(shop("2027-01-18", { status: "SUSPENDIDA" }).status, "ACTIVA");
+  assert.equal(shop("2026-12-01", { status: "CANCELADA" }).status, "CANCELADA");
+});
+
+test("sin deuda, overdueSince es null; con deuda, es el vencimiento contado", () => {
+  assert.equal(run({}).overdueSince, null);
+  assert.equal(run({ oldestUnpaidDueDate: d("2026-12-10") }).overdueSince?.toISOString().slice(0, 10), "2026-12-10");
+});

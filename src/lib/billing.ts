@@ -22,7 +22,8 @@ export function periodFor(sub: Pick<Subscription, "cycle" | "trialEndsAt" | "cre
 /** Crea las facturas del período en curso que falten. Idempotente (una por suscripción y período). */
 export async function generateInvoices(actor: Actor, todayOverride?: Date): Promise<number> {
   const subs = await db.subscription.findMany({
-    where: { status: { in: [...BILLABLE] } },
+    // Las cobradas por Shopify no llevan facturas por período: cada pedido pagado genera la suya.
+    where: { status: { in: [...BILLABLE] }, billingSource: "HQ" },
     include: { customer: { select: { country: true } } },
   });
   let created = 0;
