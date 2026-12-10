@@ -20,6 +20,9 @@ HQ maneja plata y acceso de clientes. Estas reglas valen para cualquier persona 
 4. **Las fechas usan la zona horaria del cliente** (`todayFor(country)` de `src/lib/dates.ts`), nunca la del servidor.
 5. **Shopify solo suma con pedidos pagados.** `orders/paid` crea o extiende licencias (`src/lib/shopify/process.ts`). `orders/cancelled` y `refunds/create` solo crean la aprobación `shopify.revisar_reembolso`, que no cambia nada al aprobarse. Nunca se corta acceso por un aviso de Shopify: si no hay renovación, decide el ciclo de vida.
 6. **Las licencias con `billingSource = SHOPIFY` no generan facturas por período** y su deuda corre desde el día siguiente a `currentPeriodEnd`. Cada pedido se aplica una sola vez (`ShopifyOrderLine.lineItemId` único) y cada aviso una vez (`ShopifyEvent.webhookId` único).
+7. **Librería de productos** (`/productos`): cada producto tiene un precio de lista **mensual** por país (`ProductPrice`) y un repositorio de GitHub propio (`Product.repoUrl`, único: relación 1 a 1, sin distinguir mayúsculas). Las reglas de precio están en `src/lib/pricing.ts`.
+8. **El precio de la suscripción es una foto.** Al asignar un producto se copia el precio de lista del país del cliente (anual = 12 meses) o el precio especial que ponga el dueño. Cambiar la lista **no** cambia suscripciones: solo "Aplicar precio de lista" en la ficha, con bitácora, y rige desde la próxima factura (las emitidas no cambian).
+9. **Un cliente puede tener varios productos, pero una sola suscripción no cancelada de cada uno.** Se controla en `createSubscriptionAction`.
 
 ## Seguridad
 

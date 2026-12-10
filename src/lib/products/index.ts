@@ -197,11 +197,32 @@ const payroll: ProductAdapter = {
   },
 };
 
-export function adapterFor(product: Product): ProductAdapter {
-  return product.code === "ALDIA" ? aldia : payroll;
+/** Adaptador manual genérico: el producto se gestiona a mano y HQ solo registra los cambios. */
+const manual: ProductAdapter = { ...payroll, async health() { return { ok: true, detail: "Sin API de plataforma: se gestiona a mano" }; } };
+
+/** Registro de adaptadores por código. Un producto sin adaptador propio usa el manual. */
+const ADAPTERS: Partial<Record<string, ProductAdapter>> = { ALDIA: aldia, PAYROLL: payroll };
+
+export function adapterFor(product: Pick<Product, "code">): ProductAdapter {
+  return ADAPTERS[product.code] ?? manual;
 }
 
+/** Productos de la librería. Se crean solos si faltan (ensureProducts); los precios los carga el dueño. */
 export const PRODUCT_DEFAULTS = [
-  { code: "ALDIA" as const, name: "AlDía", mode: "SHARED" as const, secretEnv: "ALDIA_PLATFORM_SECRET" },
-  { code: "PAYROLL" as const, name: "Payroll", mode: "PER_CUSTOMER" as const, secretEnv: "PAYROLL_PLATFORM_SECRET" },
+  {
+    code: "ALDIA" as const,
+    name: "AlDía",
+    mode: "SHARED" as const,
+    secretEnv: "ALDIA_PLATFORM_SECRET",
+    description: "Gestión de alquileres para inmobiliarias. Una instalación compartida para todos los clientes.",
+    repoUrl: "https://github.com/maxidahn/al-dia",
+  },
+  {
+    code: "PAYROLL" as const,
+    name: "Payroll",
+    mode: "PER_CUSTOMER" as const,
+    secretEnv: "PAYROLL_PLATFORM_SECRET",
+    description: "Nómina y recursos humanos. Una instalación por cliente.",
+    repoUrl: "https://github.com/maxidahn/Payroll-base",
+  },
 ];

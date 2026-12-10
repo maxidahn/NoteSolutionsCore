@@ -20,6 +20,18 @@ Agentes ──(token + permiso por rol)──▶ HQ ──(firma HMAC + idempote
 - **Bitácora**: todo lo que hizo cada persona, agente y tarea automática.
 - **Agentes**: tokens por agente (se muestran una sola vez y se guardan solo como hash).
 
+## Librería de productos
+
+En **Productos** están AlDía y Payroll. De cada uno se administra:
+
+- **Precio de lista mensual por país** (Argentina, México), con su moneda (ARS, MXN o USD) y si está vigente. Cada cambio queda en la bitácora con el valor anterior y el nuevo.
+- **Repositorio en GitHub** y rama principal. Cada producto tiene su propio repositorio: HQ no deja repetirlo.
+- Nombre, descripción y si está disponible para asignar.
+
+A un cliente se le asignan uno o más productos desde su ficha. El precio sale de la lista de su país (o un precio especial). Si después cambia la lista, la ficha lo avisa y ofrece **Aplicar precio de lista**.
+
+Para sumar un país nuevo hay que agregarlo al enum `Country` (con su zona horaria en `src/lib/dates.ts`). Para sumar un producto nuevo hay que agregar su código al enum `ProductCode` y a `PRODUCT_DEFAULTS`; si no tiene adaptador propio, HQ lo gestiona como manual.
+
 ## Ciclo de vida de una suscripción
 
 La regla está en un solo lugar, `src/lib/lifecycle.ts`, y tiene pruebas (`npm test`).
@@ -121,6 +133,7 @@ Todas las rutas piden `Authorization: Bearer <token del agente>`.
 |---|---|---|
 | `GET /api/agents/me` | — | todos |
 | `GET /api/agents/customers?q=` · `GET /api/agents/customers/:id` | customers:read | todos |
+| `GET /api/agents/products` | products:read | Gerente, Contact Center (solo lectura) |
 | `GET /api/agents/subscriptions/:id/usage` | usage:read | Gerente, Contact Center |
 | `GET /api/agents/invoices?status=` | invoices:read | Gerente, Pagos |
 | `POST /api/agents/invoices/:id/reminder` | invoices:remind | Pagos (uno cada 3 días por factura) |
