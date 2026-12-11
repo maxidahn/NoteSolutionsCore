@@ -5,7 +5,10 @@ import { db } from "@/lib/db";
 import { formatDateTime, formatDay } from "@/lib/dates";
 import { formatMoney } from "@/lib/format";
 import { Badge, btn, Card, Empty, Field, Flash, flashFrom, input, INV_LABEL, PageHeader, StatusBadge, SUB_LABEL, TICKET_LABEL } from "@/components/ui";
-import { createSubscriptionAction, createTicketAction, recordPaymentAction, requestCancelAction, requestDataDeletionAction, syncSubscriptionAction } from "../../actions";
+import { createSubscriptionAction, createTicketAction, recordPaymentAction, requestCancelAction, requestDataDeletionAction, startInstallationAction, syncSubscriptionAction } from "../../actions";
+import { adapterFor } from "@/lib/products";
+import { kickInstallation, needsKick } from "@/lib/installations";
+import { InstallationPanel } from "./installation";
 import { applyListPriceAction } from "../../productos/actions";
 import { cycleAmount, differsFromList } from "@/lib/pricing";
 
@@ -18,13 +21,13 @@ export default async function ClientePage({
   params: Promise<{ id: string }>;
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  await requireOwner();
+  const owner = await requireOwner();
   const { id } = await params;
   const flash = await flashFrom(searchParams);
   const c = await db.customer.findUnique({
     where: { id },
     include: {
-      subscriptions: { include: { product: true }, orderBy: { createdAt: "asc" } },
+      subscriptions: { include: { product: true, installation: true }, orderBy: { createdAt: "asc" } },
       invoices: { include: { subscription: { include: { product: { select: { name: true } } } }, payments: true }, orderBy: { dueDate: "desc" }, take: 24 },
       payments: { orderBy: { paidAt: "desc" }, take: 12 },
       tickets: { orderBy: { updatedAt: "desc" }, take: 10, include: { messages: { orderBy: { createdAt: "desc" }, take: 1 } } },
@@ -32,6 +35,8 @@ export default async function ClientePage({
     },
   });
   if (!c) notFound();
+  // Un alta de instalación que quedó a medio camino (HQ se reinició) se retoma al abrir la ficha.
+  for (const s of c.subscriptions) if (s.installation && needsKick(s.installation)) kickInstallation(s.installation.id, owner.actor);
   // Librería de productos: precios de lista del país del cliente y productos que ya tiene.
   const products = await db.product.findMany({ orderBy: { name: "asc" }, include: { prices: { where: { country: c.country, active: true } } } });
   const listFor = (productId: string) => products.find((p) => p.id === productId)?.prices[0] ?? null;
@@ -93,8 +98,10 @@ export default async function ClientePage({
                         <dd className="text-ink">
                           {s.dataDeletedAt
                             ? `Datos borrados el ${formatDay(s.dataDeletedAt)}`
-                            : s.product.mode === "PER_CUSTOMER" && !s.remoteOrgId
-                              ? "Alta manual"
+                            : s.installation && !s.remoteOrgId
+                              ? s.installation.status === "ERROR" ? "Alta detenida" : "Creando instalación"
+                              : s.product.mode === "PER_CUSTOMER" && !s.remoteOrgId
+                                ? "Alta manual"
                               : s.remoteOrgId
                                 ? `id ${s.remoteOrgId.slice(0, 10)}…`
                                 : "Sin alta"}
@@ -108,14 +115,24 @@ export default async function ClientePage({
                         {s.lastSyncError && <p className="mt-1 text-bad">Error: {s.lastSyncError}</p>}
                       </div>
                     </dl>
+                    {s.installation && !s.dataDeletedAt && (
+                      <InstallationPanel installation={s.installation} productName={s.product.name} adminEmail={s.adminEmail} />
+                    )}
                     <div className="mt-3 flex flex-wrap gap-2">
+                      {adapterFor(s.product).installs && !s.installation && !s.remoteOrgId && s.status !== "CANCELADA" && (
+                        <form action={startInstallationAction}>
+                          <input type="hidden" name="subscriptionId" value={s.id} />
+                          <input type="hidden" name="sendInvite" value="on" />
+                          <button className={btn.primary} type="submit">Crear instalación</button>
+                        </form>
+                      )}
                       {!s.dataDeletedAt && (
                         <form action={syncSubscriptionAction}>
                           <input type="hidden" name="subscriptionId" value={s.id} />
                           <button className={btn.secondary} type="submit">Sincronizar</button>
                         </form>
                       )}
-                      {s.remoteOrgId && !s.dataDeletedAt && s.product.code === "ALDIA" && (
+                      {s.remoteOrgId && !s.dataDeletedAt && (s.product.code === "ALDIA" || s.remoteUrl) && (
                         <a className={btn.secondary} href={`/clientes/${c.id}/exportar?sub=${s.id}`} download>
                           Exportar datos
                         </a>
@@ -257,6 +274,7 @@ export default async function ClientePage({
               <label className="flex items-center gap-2 text-sm">
                 <input type="checkbox" name="sendInvite" defaultChecked /> Mandarle la invitación por mail
               </label>
+              <p className="text-xs text-muted">Los productos con instalación propia (Payroll) tardan unos minutos en quedar listos: el avance se ve en esta ficha.</p>
               <button className={btn.primary} type="submit">Asignar y dar de alta</button>
             </form>
             )}

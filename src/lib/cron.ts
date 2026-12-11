@@ -6,6 +6,7 @@ import { generateInvoices, markOverdue } from "./billing";
 import { expireApprovals } from "./approvals";
 import { recompute, type RecomputeResult } from "./subscriptions";
 import { adapterFor } from "./products";
+import { resumeInstallations } from "./installations";
 
 export async function runDaily(today?: Date) {
   const startedAt = Date.now();
@@ -23,6 +24,8 @@ export async function runDaily(today?: Date) {
       errors.push({ subscriptionId: s.id, error: e instanceof Error ? e.message : String(e) });
     }
   }
+  // Altas de instalaciones que quedaron a medio camino (por ejemplo, si HQ se reinició).
+  const installationsResumed = await resumeInstallations(SYSTEM).catch(() => -1);
   // Conexión con cada producto: deja en el log de la tarea diaria si HQ llega a su API.
   const products = await Promise.all(
     (await db.product.findMany({ orderBy: { code: "asc" } })).map(async (p) => ({ code: p.code, ...(await adapterFor(p).health(p)) })),
@@ -30,6 +33,7 @@ export async function runDaily(today?: Date) {
   return {
     ok: errors.length === 0,
     products,
+    installationsResumed,
     ms: Date.now() - startedAt,
     approvalsExpired: expired,
     invoicesCreated: invoices,

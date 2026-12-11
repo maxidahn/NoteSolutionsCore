@@ -230,8 +230,48 @@ model Subscription {
   tickets      Ticket[]
   approvals    Approval[]
   shopifyLines ShopifyOrderLine[]
+  installation Installation?
 
   @@index([customerId])
+  @@index([status])
+}
+
+enum InstallationStatus {
+  PENDIENTE
+  EN_CURSO
+  LISTA
+  ERROR
+  ELIMINADA
+}
+
+/// Instalación propia de un cliente (productos PER_CUSTOMER): un proyecto de Railway por suscripción.
+/// Acá van solo identificadores y el avance del alta. Ninguna clave: las internas viven en Railway
+/// y la de plataforma se calcula a partir del secreto maestro del producto.
+model Installation {
+  id             String             @id @default(cuid())
+  subscriptionId String             @unique
+  subscription   Subscription       @relation(fields: [subscriptionId], references: [id], onDelete: Restrict)
+  status         InstallationStatus @default(PENDIENTE)
+  /// Paso en el que está el alta (ver PASOS en lib/installations/plan.ts).
+  step           String             @default("proyecto")
+  projectId      String?
+  environmentId  String?
+  /// { nombreDelServicio: { id, reintentos } }
+  services       Json?
+  url            String?
+  /// Mandar el correo de bienvenida al terminar.
+  sendInvite     Boolean            @default(true)
+  inviteSentAt   DateTime?
+  inviteError    String?
+  attempts       Int                @default(0)
+  lastError      String?
+  /// Candado: mientras no venza, otro proceso la está avanzando.
+  lockedUntil    DateTime?
+  stepStartedAt  DateTime           @default(now())
+  startedAt      DateTime           @default(now())
+  finishedAt     DateTime?
+  updatedAt      DateTime           @updatedAt
+
   @@index([status])
 }
 

@@ -187,6 +187,7 @@ async function applyLine(
     try {
       const p = await provision(subscriptionId, SHOPIFY_ACTOR, { sendInvite: true });
       if (p.manual) return { note: `${map.sku}: cliente y licencia creados, pagado hasta ${until}. ${product.name} se da de alta a mano.` };
+      if (p.pending) return { note: `${map.sku}: cliente y licencia creados, pagado hasta ${until}. La instalación de ${product.name} se está creando (el avance se ve en la ficha).` };
     } catch (e) {
       return {
         note: `${map.sku}: cliente y licencia creados, pagado hasta ${until}`,
