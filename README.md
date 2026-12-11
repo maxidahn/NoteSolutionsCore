@@ -18,6 +18,7 @@ Agentes ──(token + permiso por rol)──▶ HQ ──(firma HMAC + idempote
 - **Ficha del cliente**: productos con su estado, alta en el producto, botón *Sincronizar*, *Exportar datos* (descarga el JSON completo del cliente en AlDía), *Pedir baja*, *Pedir borrado de datos* (solo con la baja hecha), facturas con *Registrar pago*, pagos, tickets y bitácora del cliente.
 - **Aprobaciones**: aprobar (y ejecutar en el momento) o rechazar lo que piden los agentes o la tarea diaria.
 - **Bitácora**: todo lo que hizo cada persona, agente y tarea automática.
+- **Equipo**: qué skills hereda cada agente (Marketing, Contact Center, Gerente, Pagos), sus conectores, sus rutinas (apagadas hasta que el dueño las active), sus últimas corridas con costo y entregable, y lo que espera aprobación. El manifiesto está en `src/lib/agents/skills.ts` y los skills copiados en `.claude/skills/` (origen, licencias y revisión de seguridad en `.claude/skills/ORIGEN.md`).
 - **Agentes**: tokens por agente (se muestran una sola vez y se guardan solo como hash).
 
 ## Librería de productos
@@ -132,7 +133,9 @@ Todas las rutas piden `Authorization: Bearer <token del agente>`.
 | Ruta | Permiso | Roles |
 |---|---|---|
 | `GET /api/agents/me` | — | todos |
-| `GET /api/agents/customers?q=` · `GET /api/agents/customers/:id` | customers:read | todos |
+| `GET /api/agents/skills` | skills:read | todos: su manifiesto (skills, conectores, rutinas, marcas) |
+| `POST /api/agents/runs` · `PATCH /api/agents/runs/:id` | runs:write | todos: abrir y cerrar una corrida propia con resultado, entregable y costo |
+| `GET /api/agents/customers?q=` · `GET /api/agents/customers/:id` | customers:read | Gerente, Contact Center, Pagos |
 | `GET /api/agents/products` | products:read | Gerente, Contact Center (solo lectura) |
 | `GET /api/agents/subscriptions/:id/usage` | usage:read | Gerente, Contact Center |
 | `GET /api/agents/invoices?status=` | invoices:read | Gerente, Pagos |
