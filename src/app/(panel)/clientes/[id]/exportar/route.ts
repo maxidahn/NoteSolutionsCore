@@ -5,6 +5,7 @@ import { audit } from "@/lib/audit";
 import { db } from "@/lib/db";
 import { isoDay } from "@/lib/dates";
 import { adapterFor } from "@/lib/products";
+import { slug } from "@/lib/installations/plan";
 
 export const dynamic = "force-dynamic";
 
@@ -38,11 +39,11 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
     customerId: sub.customerId,
     meta: { product: sub.product.code, remoteOrgId: sub.remoteOrgId, bytes: Buffer.byteLength(body) },
   });
-  const slug = sub.customer.name.normalize("NFD").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").toLowerCase() || "cliente";
+  const name = slug(sub.customer.name);
   return new Response(body, {
     headers: {
       "content-type": "application/json; charset=utf-8",
-      "content-disposition": `attachment; filename="${slug}-${sub.product.code.toLowerCase()}-${isoDay(new Date())}.json"`,
+      "content-disposition": `attachment; filename="${name}-${sub.product.code.toLowerCase()}-${isoDay(new Date())}.json"`,
       "cache-control": "no-store",
     },
   });
