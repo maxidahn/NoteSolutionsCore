@@ -3,7 +3,7 @@ import { ROLE_CAN_REQUEST, ROLE_LABEL } from "@/lib/agents/permissions";
 
 export const dynamic = "force-dynamic";
 
-export const GET = agentRoute("customers:read", async ({ agent }) => ({
+export const GET = agentRoute("skills:read", async ({ agent }) => ({
   name: agent.token.name,
   role: agent.token.role,
   roleLabel: ROLE_LABEL[agent.token.role],

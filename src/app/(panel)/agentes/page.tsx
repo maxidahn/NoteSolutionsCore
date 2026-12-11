@@ -56,6 +56,7 @@ export default async function AgentesPage({ searchParams }: { searchParams: Prom
                   <option value="GERENTE">Gerente General</option>
                   <option value="CONTACT_CENTER">Contact Center</option>
                   <option value="PAGOS">Pagos</option>
+                  <option value="MARKETING">Marketing</option>
                 </select>
               </Field>
               <button className={btn.primary} type="submit">Crear token</button>

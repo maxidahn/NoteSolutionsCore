@@ -274,7 +274,7 @@ export async function decideApprovalAction(fd: FormData): Promise<void> {
 export async function createAgentTokenAction(fd: FormData): Promise<void> {
   const owner = await requireOwner();
   const name = z.string().trim().min(2).max(60).safeParse(fd.get("name"));
-  const role = z.enum(["GERENTE", "CONTACT_CENTER", "PAGOS"]).safeParse(fd.get("role"));
+  const role = z.enum(["GERENTE", "CONTACT_CENTER", "PAGOS", "MARKETING"]).safeParse(fd.get("role"));
   if (!name.success || !role.success) back("/agentes", { error: "Completá nombre y rol" });
   const { token, hash } = newAgentToken();
   const t = await db.agentToken.create({ data: { name: name.data, role: role.data, tokenHash: hash } });

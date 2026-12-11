@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { CheckCheck, Bot, Home, Package, ScrollText, ShoppingBag, Users } from "lucide-react";
+import { CheckCheck, Bot, Home, Package, ScrollText, ShoppingBag, Users, Workflow } from "lucide-react";
 import { NavLink } from "@/components/ui";
 
 const ITEMS = [
@@ -11,6 +11,7 @@ const ITEMS = [
   { href: "/aprobaciones", label: "Aprobaciones", icon: CheckCheck },
   { href: "/shopify", label: "Shopify", icon: ShoppingBag },
   { href: "/bitacora", label: "Bitácora", icon: ScrollText },
+  { href: "/equipo", label: "Equipo", icon: Workflow },
   { href: "/agentes", label: "Agentes", icon: Bot },
 ];
 

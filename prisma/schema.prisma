@@ -122,6 +122,14 @@ enum AgentRole {
   GERENTE
   CONTACT_CENTER
   PAGOS
+  MARKETING
+}
+
+enum AgentRunStatus {
+  EN_CURSO
+  LISTO
+  ESPERA_APROBACION
+  FALLO
 }
 
 model Customer {
@@ -366,6 +374,7 @@ model AgentToken {
   permissions String[]  @default([])
   lastUsedAt  DateTime?
   createdAt   DateTime  @default(now())
+  runs        AgentRun[]
 }
 
 /// Ingreso del dueño por link mágico (solo mails listados en OWNER_EMAILS).
@@ -437,4 +446,28 @@ model ShopifyOrderLine {
   createdAt      DateTime     @default(now())
 
   @@index([orderId])
+}
+
+/// Cada corrida de un agente (programada o pedida): qué hizo, con qué skill, cuánto costó y qué entregó.
+model AgentRun {
+  id             String         @id @default(cuid())
+  agentTokenId   String?
+  agentToken     AgentToken?    @relation(fields: [agentTokenId], references: [id], onDelete: SetNull)
+  role           AgentRole
+  agentName      String
+  task           String // nombre de la rutina o tarea, p. ej. "calendario-semanal"
+  brand          String? // marca atendida, p. ej. "RÚSTICO | Bakery & Coffee"
+  skills         String[]       @default([])
+  status         AgentRunStatus @default(EN_CURSO)
+  summary        String?
+  deliverableUrl String?
+  approvalId     String?
+  costUsd        Decimal?       @db.Decimal(10, 4)
+  tokens         Int?
+  error          String?
+  startedAt      DateTime       @default(now())
+  finishedAt     DateTime?
+
+  @@index([startedAt])
+  @@index([role, startedAt])
 }
