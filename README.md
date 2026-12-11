@@ -32,6 +32,30 @@ A un cliente se le asignan uno o más productos desde su ficha. El precio sale d
 
 Para sumar un país nuevo hay que agregarlo al enum `Country` (con su zona horaria en `src/lib/dates.ts`). Para sumar un producto nuevo hay que agregar su código al enum `ProductCode` y a `PRODUCT_DEFAULTS`; si no tiene adaptador propio, HQ lo gestiona como manual.
 
+## Instalaciones de Payroll (alta automática)
+
+Payroll no es compartido: **cada cliente tiene su instalación propia**, un proyecto de Railway con su base, sus archivos y sus claves. Los datos de un cliente nunca conviven con los de otro.
+
+Al asignarle Payroll a un cliente, HQ hace el alta sola en 11 pasos (5 a 10 minutos) y el avance se ve en la ficha del cliente:
+
+1. Crea el proyecto en Railway, sus siete servicios, los dos discos de datos y la dirección web.
+2. Genera claves nuevas para esa instalación y publica la aplicación desde el repositorio del producto (Librería de productos).
+3. Espera a que arranque y a que la instalación conteste.
+4. Crea al administrador del cliente por la puerta de plataforma (`POST /api/platform/instance`) y guarda la dirección en la suscripción.
+5. Le manda el **correo de bienvenida** con la dirección, su usuario y un enlace de un solo uso (24 horas) para definir la contraseña.
+
+Lo que conviene saber:
+
+- **Si un paso falla**, el alta se detiene y la ficha muestra en qué paso y por qué. *Reintentar* sigue desde ahí: nunca crea dos veces lo mismo.
+- **Si HQ se reinicia a mitad de un alta**, se retoma sola al abrir la ficha del cliente o en la tarea diaria (como mucho 5 minutos después).
+- **Estado, uso y exportación** van contra la instalación de ese cliente, igual que en AlDía (*Sincronizar*, *Exportar datos*).
+- **Borrar los datos** (suscripción dada de baja + aprobación) cierra la instalación y le pide a Railway que borre el proyecto, con sus 48 horas de gracia.
+- **Ninguna clave se guarda en HQ.** La clave de plataforma de cada instalación se calcula a partir de `PAYROLL_PLATFORM_SECRET` y el id de la suscripción. Por eso ese secreto **no se cambia**: si cambia, HQ deja de poder entrar a las instalaciones ya creadas.
+- Una suscripción de Payroll anterior (dada de alta a mano) sigue igual; en su ficha aparece *Crear instalación* por si se la quiere pasar a una propia.
+- El estado de la configuración se ve en *Productos → Payroll → Alta automática*.
+
+El contrato de la puerta está en `docs/PLATAFORMA.md` del repositorio Payroll-base.
+
 ## Ciclo de vida de una suscripción
 
 La regla está en un solo lugar, `src/lib/lifecycle.ts`, y tiene pruebas (`npm test`).
@@ -45,7 +69,7 @@ La regla está en un solo lugar, `src/lib/lifecycle.ts`, y tiene pruebas (`npm t
 | Vencido 31 a 90 días | BLOQUEADA | Sin acceso |
 | Vencido 91 días o más | BLOQUEADA + **se propone la baja** | La baja exige aprobación del dueño: nunca es automática |
 | Pago que cubre la deuda | ACTIVA | Se reactiva solo |
-| Baja aprobada y después **borrado aprobado** | CANCELADA + datos borrados | AlDía borra la inmobiliaria. Solo acepta si está CANCELADA y si HQ repite su referencia |
+| Baja aprobada y después **borrado aprobado** | CANCELADA + datos borrados | AlDía borra la inmobiliaria; Payroll cierra la instalación y se borra su proyecto de Railway. Solo aceptan si está CANCELADA y si HQ repite su referencia |
 
 Antes de pedir el borrado, conviene descargar *Exportar datos* para entregárselos al cliente.
 
@@ -61,6 +85,9 @@ Antes de pedir el borrado, conviene descargar *Exportar datos* para entregársel
 | `CRON_SECRET` | Secreto de la tarea diaria |
 | `ALDIA_API_URL` | URL de la instalación compartida de AlDía |
 | `ALDIA_PLATFORM_SECRET` | Mismo valor que `PLATFORM_SECRET` en AlDía |
+| `PAYROLL_PLATFORM_SECRET` | Secreto maestro de Payroll: de él sale la clave de cada instalación. Largo, al azar, y **no se cambia** |
+| `RAILWAY_API_TOKEN` | Token de Railway (del espacio de trabajo donde viven las instalaciones) para crear y borrar los proyectos de los clientes |
+| `RAILWAY_WORKSPACE_ID` | Id del espacio de trabajo de Railway donde se crean los proyectos |
 | `SHOPIFY_WEBHOOK_SECRET` | Secreto de la app de Shopify con el que se firman los avisos. Sin esta variable, `/api/webhooks/shopify` responde 404 |
 | `SHOPIFY_SHOP_DOMAIN` | Dominio `*.myshopify.com` de la tienda. Los avisos de otra tienda se rechazan |
 | `ALLOW_TIME_TRAVEL` | Solo para pruebas: permite `?today=AAAA-MM-DD` en la tarea diaria en producción. No usar |
@@ -97,7 +124,7 @@ npm run typecheck && npm run lint
 
 Shopify cobra la suscripción (Shopify Subscriptions) y el cliente la gestiona desde su cuenta de Shopify. HQ sigue siendo la fuente de verdad y trabaja **solo con pedidos pagados**:
 
-- **Primera compra** de un SKU: crea el cliente (si no existe), la licencia con *cobra Shopify*, una factura pagada y su pago, y da el alta en el producto. En AlDía crea la inmobiliaria e invita al mail del comprador. Payroll se da de alta a mano.
+- **Primera compra** de un SKU: crea el cliente (si no existe), la licencia con *cobra Shopify*, una factura pagada y su pago, y da el alta en el producto. En AlDía crea la inmobiliaria e invita al mail del comprador. En Payroll empieza a crear la instalación propia del cliente y le manda el correo de bienvenida al terminar.
 - **Cada renovación pagada** extiende *pagado hasta* desde la fecha mayor entre el *pagado hasta* vigente y hoy, por los meses del SKU.
 - **Si no llega la renovación**, corre el ciclo de vida de siempre contando desde el día siguiente a *pagado hasta*. HQ no genera facturas por período para estas licencias.
 - **Cancelaciones y reembolsos no cortan nada**: crean una aprobación *Revisar reembolso de Shopify* para que el dueño decida (aprobarla no cambia nada; la baja o la anulación se piden aparte).
@@ -124,6 +151,7 @@ Para conectar la tienda:
 3. Un servicio **cron** con el mismo repositorio, comando `npm run cron` y horario diario (por ejemplo `0 9 * * *`, 6 de la mañana en Argentina). Necesita `APP_URL` y `CRON_SECRET`.
 4. En AlDía, cargar `PLATFORM_SECRET` con el mismo valor que `ALDIA_PLATFORM_SECRET`.
 5. Para Shopify, cargar `SHOPIFY_WEBHOOK_SECRET` y `SHOPIFY_SHOP_DOMAIN` (ver *Pedidos de Shopify*).
+6. Para el alta automática de Payroll, cargar `PAYROLL_PLATFORM_SECRET`, `RAILWAY_API_TOKEN` y `RAILWAY_WORKSPACE_ID` (ver *Instalaciones de Payroll*). El espacio de trabajo de Railway tiene que tener acceso al repositorio de Payroll en GitHub.
 
 ## API para agentes
 

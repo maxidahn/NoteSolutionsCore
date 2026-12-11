@@ -55,7 +55,8 @@ function contextFor(i: Loaded): InstallContext {
   return {
     railway: railwayFromEnv(),
     door: (url) => installationClient(sub, url),
-    mail: (m) => sendEmail(m),
+    // En desarrollo (sin servicio de correo) el enlace queda en la consola; en producción, nunca.
+    mail: (m) => sendEmail({ ...m, devHint: process.env.NODE_ENV === "production" ? undefined : m.text.split("\n").find((l) => /^https?:\/\/\S+$/.test(l)) }),
     now: () => new Date(),
     platformSecret: installationSecret(sub),
     sub: {
