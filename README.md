@@ -1,6 +1,6 @@
-# MD Solutions · HQ
+# Note Solutions · HQ
 
-HQ es el admin central de la empresa. Es la fuente de verdad de los **clientes**, los **productos que tiene asignados cada uno** (AlDía, Payroll), sus **suscripciones, vencimientos y cobros**, los **tickets de soporte**, las **aprobaciones** y la **bitácora**.
+HQ es el admin central de Note Solutions. Es la fuente de verdad de los **clientes**, los **productos que tiene asignados cada uno** (AlDía, Payroll), sus **suscripciones, vencimientos y cobros**, los **tickets de soporte**, las **aprobaciones** y la **bitácora**.
 
 Los productos no deciden nada sobre la suscripción: HQ calcula el estado de cada cliente y se lo manda al producto por su API de plataforma firmada. Los agentes (Gerente General, Contact Center, Pagos) no tocan ni los productos ni los cobros: le piden las acciones a HQ con un token y permisos por rol. Toda acción sensible queda frenada hasta que la aprueba el dueño.
 
@@ -57,7 +57,7 @@ Antes de pedir el borrado, conviene descargar *Exportar datos* para entregársel
 | `OWNER_EMAILS` | Mails que pueden entrar a HQ, separados por coma. Nunca se escriben en el código |
 | `APP_URL` | URL pública de HQ (para los links de ingreso) |
 | `RESEND_API_KEY` | Envío de mails. Sin esta variable, los mails se escriben en la consola |
-| `EMAIL_FROM` | Remitente, por ejemplo `HQ <avisos@tudominio.com>` |
+| `EMAIL_FROM` | Remitente, por ejemplo `Note Solutions <avisos@tudominio.com>` |
 | `CRON_SECRET` | Secreto de la tarea diaria |
 | `ALDIA_API_URL` | URL de la instalación compartida de AlDía |
 | `ALDIA_PLATFORM_SECRET` | Mismo valor que `PLATFORM_SECRET` en AlDía |

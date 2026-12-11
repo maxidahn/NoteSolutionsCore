@@ -1,4 +1,5 @@
 // Variables de entorno (solo servidor). Ningún secreto se guarda en la base ni se le devuelve a un agente.
+import { COMPANY_NAME } from "./brand";
 export const env = {
   appUrl: (process.env.APP_URL ?? "http://localhost:3000").replace(/\/$/, ""),
   /** Mails que pueden entrar a HQ, separados por coma. Nunca se escriben en el código. */
@@ -7,7 +8,7 @@ export const env = {
     .map((e) => e.trim().toLowerCase())
     .filter(Boolean),
   resendApiKey: process.env.RESEND_API_KEY || undefined,
-  emailFrom: process.env.EMAIL_FROM || "HQ <avisos@example.com>",
+  emailFrom: process.env.EMAIL_FROM || `${COMPANY_NAME} <avisos@example.com>`,
   cronSecret: process.env.CRON_SECRET || "",
   /** Secreto de firma de los webhooks de la app de Shopify. Sin él, /api/webhooks/shopify responde 404. */
   shopifyWebhookSecret: process.env.SHOPIFY_WEBHOOK_SECRET || "",

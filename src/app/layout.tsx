@@ -1,9 +1,10 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
+import { COMPANY_NAME } from "@/lib/brand";
 
 export const metadata: Metadata = {
-  title: { default: "HQ", template: "%s · HQ" },
-  description: "Admin central: clientes, suscripciones, cobros, soporte y aprobaciones.",
+  title: { default: `${COMPANY_NAME} · HQ`, template: `%s · ${COMPANY_NAME} HQ` },
+  description: "Admin central de Note Solutions: clientes, suscripciones, cobros, soporte y aprobaciones.",
   robots: { index: false, follow: false },
 };
 

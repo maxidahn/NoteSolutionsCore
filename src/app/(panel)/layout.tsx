@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { logoutAction } from "../ingresar/actions";
 import { btn } from "@/components/ui";
 import { PanelNav } from "./nav";
+import { COMPANY_INITIALS, COMPANY_NAME } from "@/lib/brand";
 
 export default async function PanelLayout({ children }: { children: ReactNode }) {
   const owner = await requireOwner();
@@ -13,8 +14,11 @@ export default async function PanelLayout({ children }: { children: ReactNode })
       <aside className="border-b border-line bg-canvas/80 px-3 py-3 md:sticky md:top-0 md:flex md:h-dvh md:w-60 md:flex-col md:border-r md:border-b-0 md:px-4 md:py-5">
         <div className="mb-3 flex items-center justify-between gap-2 px-1 md:mb-6">
           <div className="flex items-center gap-2">
-            <span className="grid size-8 place-items-center rounded-xl bg-brand text-xs font-bold text-white">HQ</span>
-            <span className="text-sm font-bold">Admin central</span>
+            <span className="grid size-8 place-items-center rounded-xl bg-brand text-xs font-bold text-white">{COMPANY_INITIALS}</span>
+            <span className="flex flex-col leading-tight">
+              <span className="text-sm font-bold">{COMPANY_NAME}</span>
+              <span className="text-xs text-muted">Admin central</span>
+            </span>
           </div>
           <form action={logoutAction} className="md:hidden">
             <button className={btn.ghost} type="submit">Salir</button>
