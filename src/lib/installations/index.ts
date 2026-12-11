@@ -53,7 +53,10 @@ function contextFor(i: Loaded): InstallContext {
   const repo = repoFullName(sub.product.repoUrl);
   if (!repo) throw new InstallError(`${sub.product.name} no tiene un repositorio de GitHub válido en la librería de productos.`);
   return {
-    railway: railwayFromEnv(),
+    // Se pide recién cuando un paso lo usa: reenviar la bienvenida no necesita el token de Railway.
+    get railway() {
+      return railwayFromEnv();
+    },
     door: (url) => installationClient(sub, url),
     // En desarrollo (sin servicio de correo) el enlace queda en la consola; en producción, nunca.
     mail: (m) => sendEmail({ ...m, devHint: process.env.NODE_ENV === "production" ? undefined : m.text.split("\n").find((l) => /^https?:\/\/\S+$/.test(l)) }),
