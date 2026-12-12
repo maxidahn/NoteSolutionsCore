@@ -53,6 +53,7 @@ export default async function ProductoPage({
     },
   });
   if (!p) notFound();
+  const health = adapterFor(p).installs ? await adapterFor(p).health(p) : { ok: true, detail: "" };
   const logs = await db.auditLog.findMany({
     where: { OR: [{ entity: "Product", entityId: p.id }, { entity: "ProductPrice", entityId: { in: p.prices.map((x) => x.id) } }] },
     orderBy: { createdAt: "desc" },
@@ -165,6 +166,12 @@ export default async function ProductoPage({
             <dl className="mt-4 grid gap-1 text-xs text-muted">
               <div><dt className="inline">Conexión: </dt><dd className="inline text-ink">{adapterFor(p).kind === "api" ? "API de plataforma (sincroniza sola)" : "Manual (HQ registra, se aplica a mano)"}</dd></div>
               {p.secretEnv && <div><dt className="inline">Variable del secreto: </dt><dd className="inline font-mono text-ink">{p.secretEnv}</dd></div>}
+              {adapterFor(p).installs && (
+                <div data-testid="alta-automatica">
+                  <dt className="inline">Alta automática: </dt>
+                  <dd className="inline text-ink">{health.ok ? "lista" : "revisar"} · {health.detail}</dd>
+                </div>
+              )}
             </dl>
           </Card>
 

@@ -3,6 +3,9 @@ import type { Customer, Product, Subscription, SubscriptionStatus } from "@prism
 import { readEnv } from "../env";
 import { idempotencyKey, PlatformCallError, PlatformClient } from "../platform-client";
 import { isoDay } from "../dates";
+import { db } from "../db";
+import { destroyInstallation, installationClient, installationSecret } from "../installations";
+import { endOfDay } from "../installations/plan";
 
 export type SubWithRelations = Subscription & { product: Product; customer: Customer };
 
@@ -19,6 +22,8 @@ export type SyncOutcome = { synced: boolean; manual?: boolean; replay?: boolean;
 export interface ProductAdapter {
   /** "api": sincroniza solo. "manual": HQ registra el cambio y alguien lo aplica a mano en el producto. */
   kind: "api" | "manual";
+  /** true: cada cliente tiene su instalación propia y el alta es un proceso largo (lib/installations). */
+  installs?: boolean;
   health(product: Product): Promise<{ ok: boolean; detail: string }>;
   createInstance(sub: SubWithRelations, opts: { sendInvite: boolean }): Promise<{ remoteOrgId: string | null; manual?: boolean }>;
   pushState(sub: SubWithRelations, state: PushState, day: Date): Promise<SyncOutcome>;
@@ -174,8 +179,56 @@ const aldia: ProductAdapter = {
   },
 };
 
-/** Payroll todavía no tiene API de plataforma: HQ registra y el cambio se aplica a mano. */
+/**
+ * Payroll: una instalación propia por cliente (un proyecto de Railway). El alta la hace
+ * lib/installations; acá se habla con la puerta de plataforma de CADA instalación (sub.remoteUrl).
+ * Una suscripción sin instalación propia (anterior al alta automática) se sigue gestionando a mano.
+ */
 const payroll: ProductAdapter = {
+  kind: "api",
+  installs: true,
+  async health(product) {
+    const missing = [
+      !readEnv("RAILWAY_API_TOKEN") && "el token de Railway (RAILWAY_API_TOKEN)",
+      !(readEnv(product.secretEnv) || readEnv(`${product.code}_PLATFORM_SECRET`)) && `el secreto de plataforma (${product.secretEnv ?? `${product.code}_PLATFORM_SECRET`})`,
+    ].filter(Boolean);
+    if (missing.length) return { ok: false, detail: `Alta automática sin configurar: falta ${missing.join(" y ")}` };
+    const rows = await db.installation.groupBy({ by: ["status"], where: { subscription: { productId: product.id } }, _count: true });
+    const n = (st: string) => rows.find((r) => r.status === st)?._count ?? 0;
+    const failed = n("ERROR");
+    return { ok: failed === 0, detail: `${n("LISTA")} instalaciones listas · ${n("PENDIENTE") + n("EN_CURSO")} en curso · ${failed} con error` };
+  },
+  async createInstance() {
+    // No se usa: con `installs` el alta es un proceso de varios minutos (lib/installations).
+    return { remoteOrgId: null, manual: true };
+  },
+  async pushState(sub, state, day) {
+    if (!sub.remoteUrl) return { synced: false, manual: true, detail: "Sin instalación propia: aplicar a mano" };
+    const body = {
+      status: state.status,
+      note: state.note,
+      plan: state.plan,
+      trialEndsAt: endOfDay(sub.trialEndsAt, sub.customer.country),
+      paidUntil: endOfDay(state.paidUntil, sub.customer.country),
+    };
+    const r = await installationClient(sub).call("PATCH", "/api/platform/instance", body, idempotencyKey(["state", sub.id, state.status, isoDay(day)], body));
+    return { synced: true, replay: r.replay };
+  },
+  async usage(sub) {
+    if (!sub.remoteUrl) return null;
+    return (await installationClient(sub).call("GET", "/api/platform/instance/usage")).data;
+  },
+  async exportData(sub) {
+    if (!sub.remoteUrl) return null;
+    return (await new PlatformClient(sub.remoteUrl, installationSecret(sub), 120_000).call("GET", "/api/platform/instance/export")).data;
+  },
+  async deleteInstance(sub) {
+    if (!sub.remoteUrl) return { deleted: false, manual: true };
+    return { deleted: true, detail: await destroyInstallation(sub) };
+  },
+};
+
+const manualAdapter: ProductAdapter = {
   kind: "manual",
   async health() {
     return { ok: true, detail: "Sin API de plataforma: se gestiona a mano" };
@@ -198,7 +251,7 @@ const payroll: ProductAdapter = {
 };
 
 /** Adaptador manual genérico: el producto se gestiona a mano y HQ solo registra los cambios. */
-const manual: ProductAdapter = { ...payroll, async health() { return { ok: true, detail: "Sin API de plataforma: se gestiona a mano" }; } };
+const manual: ProductAdapter = manualAdapter;
 
 /** Registro de adaptadores por código. Un producto sin adaptador propio usa el manual. */
 const ADAPTERS: Partial<Record<string, ProductAdapter>> = { ALDIA: aldia, PAYROLL: payroll };

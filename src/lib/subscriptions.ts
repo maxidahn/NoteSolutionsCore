@@ -6,6 +6,7 @@ import { todayFor } from "./dates";
 import { nextStatus, noticeFor } from "./lifecycle";
 import { adapterFor, type SubWithRelations } from "./products";
 import { proposeApproval } from "./approvals";
+import { kickInstallation, startInstallation } from "./installations";
 
 const INCLUDE = { product: true, customer: true } as const;
 
@@ -124,8 +125,14 @@ export async function sync(
 /** Alta en el producto: crea la instancia remota y guarda su id. */
 export async function provision(subscriptionId: string, actor: Actor, opts: { sendInvite: boolean }) {
   const sub = await db.subscription.findUniqueOrThrow({ where: { id: subscriptionId }, include: INCLUDE });
-  if (sub.remoteOrgId) return { remoteOrgId: sub.remoteOrgId, manual: false };
+  if (sub.remoteOrgId) return { remoteOrgId: sub.remoteOrgId, manual: false, pending: false };
   const adapter = adapterFor(sub.product);
+  if (adapter.installs) {
+    // Instalación propia: el alta tarda minutos. Queda registrada y sigue sola; el avance se ve en la ficha.
+    const installation = await startInstallation(sub.id, actor, opts);
+    kickInstallation(installation.id, actor);
+    return { remoteOrgId: null, manual: false, pending: installation.status !== "LISTA" };
+  }
   try {
     const r = await adapter.createInstance(sub, opts);
     await db.subscription.update({
@@ -141,7 +148,7 @@ export async function provision(subscriptionId: string, actor: Actor, opts: { se
       customerId: sub.customerId,
       meta: { remoteOrgId: r.remoteOrgId, product: sub.product.code },
     });
-    return { remoteOrgId: r.remoteOrgId, manual: !!r.manual };
+    return { remoteOrgId: r.remoteOrgId, manual: !!r.manual, pending: false };
   } catch (e) {
     const error = e instanceof Error ? e.message : String(e);
     await db.subscription.update({ where: { id: sub.id }, data: { lastSyncError: error.slice(0, 300) } });

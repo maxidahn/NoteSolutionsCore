@@ -15,6 +15,8 @@ import { generateInvoices, recordPayment } from "@/lib/billing";
 import { provision, recompute } from "@/lib/subscriptions";
 import { decideApproval, proposeApproval } from "@/lib/approvals";
 import { newAgentToken } from "@/lib/agents/auth";
+import { adapterFor } from "@/lib/products";
+import { kickInstallation, resendWelcome, retryInstallation, startInstallation } from "@/lib/installations";
 
 function back(path: string, p: { msg?: string; error?: string }): never {
   const q = p.error ? `error=${encodeURIComponent(p.error)}` : `msg=${encodeURIComponent(p.msg ?? "Listo")}`;
@@ -129,9 +131,11 @@ export async function createSubscriptionAction(fd: FormData): Promise<void> {
     if (d.trialDays === 0) await generateInvoices(owner.actor);
     revalidatePath(path);
     back(path, {
-      msg: p.manual
-        ? `Suscripción creada. ${product.name} se da de alta a mano en la instalación del cliente.`
-        : `Suscripción creada y alta hecha en ${product.name}.`,
+      msg: p.pending
+        ? `Suscripción creada. La instalación de ${product.name} se está creando: tarda unos minutos y el avance se ve acá.`
+        : p.manual
+          ? `Suscripción creada. ${product.name} se da de alta a mano en la instalación del cliente.`
+          : `Suscripción creada y alta hecha en ${product.name}.`,
     });
   } catch (e) {
     unstable_rethrow(e);
@@ -155,6 +159,50 @@ export async function syncSubscriptionAction(fd: FormData): Promise<void> {
     unstable_rethrow(e);
     back(path, { error: e instanceof Error ? e.message : String(e) });
   }
+}
+
+/** Instalación propia: la crea para una suscripción que todavía no la tiene (alta anterior, hecha a mano). */
+export async function startInstallationAction(fd: FormData): Promise<void> {
+  const owner = await requireOwner();
+  const id = z.string().min(1).parse(fd.get("subscriptionId"));
+  const sub = await db.subscription.findUnique({ where: { id }, include: { product: true } });
+  if (!sub) back("/clientes", { error: "No existe esa suscripción" });
+  const path = `/clientes/${sub.customerId}`;
+  if (!adapterFor(sub.product).installs) back(path, { error: `${sub.product.name} no usa instalaciones propias.` });
+  if (sub.status === "CANCELADA") back(path, { error: "La suscripción está dada de baja." });
+  if (sub.remoteUrl || sub.remoteOrgId) back(path, { error: "Esta suscripción ya tiene su instalación." });
+  const installation = await startInstallation(sub.id, owner.actor, { sendInvite: fd.get("sendInvite") === "on" });
+  kickInstallation(installation.id, owner.actor);
+  revalidatePath(path);
+  back(path, { msg: `La instalación de ${sub.product.name} se está creando: tarda unos minutos.` });
+}
+
+export async function retryInstallationAction(fd: FormData): Promise<void> {
+  const owner = await requireOwner();
+  const id = z.string().min(1).parse(fd.get("installationId"));
+  const i = await db.installation.findUnique({ where: { id }, select: { subscription: { select: { customerId: true } } } });
+  if (!i) back("/clientes", { error: "No existe esa instalación" });
+  const path = `/clientes/${i.subscription.customerId}`;
+  const ok = await retryInstallation(id, owner.actor);
+  if (ok) kickInstallation(id, owner.actor);
+  revalidatePath(path);
+  back(path, ok ? { msg: "Reintentando desde el paso en el que quedó." } : { error: "Esa instalación no está en error." });
+}
+
+export async function resendWelcomeAction(fd: FormData): Promise<void> {
+  const owner = await requireOwner();
+  const id = z.string().min(1).parse(fd.get("installationId"));
+  const i = await db.installation.findUnique({ where: { id }, select: { subscription: { select: { customerId: true, adminEmail: true } } } });
+  if (!i) back("/clientes", { error: "No existe esa instalación" });
+  const path = `/clientes/${i.subscription.customerId}`;
+  let r: { sent: boolean; error: string | null };
+  try {
+    r = await resendWelcome(id, owner.actor);
+  } catch (e) {
+    r = { sent: false, error: e instanceof Error ? e.message : String(e) };
+  }
+  revalidatePath(path);
+  back(path, r.sent ? { msg: `Correo de bienvenida enviado a ${i.subscription.adminEmail}.` } : { error: r.error ?? "No se pudo enviar el correo." });
 }
 
 const paymentSchema = z.object({
